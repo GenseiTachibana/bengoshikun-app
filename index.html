@@ -130,7 +130,7 @@
 // ・先生が「承認して公開」を押したときだけ、このアプリが WordPress に公開の操作をする
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ============================================================
-const VERSION = 'v1.1';
+const VERSION = 'v1.2';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -489,6 +489,14 @@ async function ensureThumb(d, e) {
 }
 
 async function approve(no, d) {
+  // 画面を開いたあとに記事が作り直されていたら、先生が読んだものと違うので、読み直してもらう
+  try {
+    const fresh = await ghGetRawJSON(`公開用/${no}.json`);
+    if (fresh && (fresh['本文'] !== d['本文'] || fresh['タイトル'] !== d['タイトル'])) {
+      alert('この記事は、画面を開いたあとに新しくなっています。最新の内容を表示し直しますので、もう一度ご確認ください。');
+      return route(true);
+    }
+  } catch (_) {}
   const when = new Date(d['公開予定']);
   const future = when.getTime() > Date.now() + 5 * 60 * 1000;
   if (!confirm(future ? `${jpWhen(d['公開予定'])}に公開されるよう予約します。よろしいですか？` : '公開予定の時刻を過ぎているので、すぐに公開します。よろしいですか？')) return;
