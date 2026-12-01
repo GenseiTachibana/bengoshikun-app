@@ -130,7 +130,7 @@
 // ・先生が「承認して公開」を押したときだけ、このアプリが WordPress に公開の操作をする
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ============================================================
-const VERSION = 'v1';
+const VERSION = 'v1.1';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -374,12 +374,12 @@ function setupHtml(msg) {
     <div class="card">
       <h3>はじめに（1回だけ）</h3>
       <ol class="steps">${installStep}
-        <li>GitHubで作った「読み書き用の鍵」と、WordPressで作った「アプリケーションパスワード」を下に貼り付けて「保存」を押してください。</li>
+        <li>GitHubで作った「読み書き用の鍵」と、WordPressで作った「アプリケーションパスワード」を下に貼り付けて「保存」を押してください（<b>1つずつ貼り付けて、そのつど「保存」でも大丈夫です</b>）。</li>
         <li>保存のあと、設定（右上の歯車）で「通知を受け取る」を押してください。</li>
       </ol>
-      <label class="f">GitHubの鍵（github_pat_ で始まる）</label>
+      <label class="f">GitHubの鍵（github_pat_ で始まる）${keyGet('token') ? '　<b>保存済み</b>' : ''}</label>
       <input type="password" id="tok" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(keyGet('token') || '')}">
-      <label class="f">WordPressのアプリケーションパスワード（スペース入りの長い文字）</label>
+      <label class="f">WordPressのアプリケーションパスワード（スペース入りの長い文字）${keyGet('wp') ? '　<b>保存済み</b>' : ''}</label>
       <input type="password" id="wpp" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(keyGet('wp') || '')}">
       <button class="btn" id="saveKeys">保存</button>
       <p class="muted">鍵とパスワードはこのiPhoneの中にだけ保存されます。GitHub（記事を読む・状態を記録する）と、ブログ（承認したときに公開する）にだけ使います。</p>
@@ -389,8 +389,10 @@ function bindSetup() {
   const b = document.getElementById('saveKeys');
   if (b) b.onclick = async () => {
     const t = document.getElementById('tok').value.trim(), w = document.getElementById('wpp').value.trim();
-    if (!t || !w) return alert('2つとも貼り付けてください');
-    await keySet('token', t); await keySet('wp', w); state = null; route(true);
+    if (!t && !w) return alert('貼り付けてから「保存」を押してください');
+    if (t) await keySet('token', t);
+    if (w) await keySet('wp', w);
+    state = null; route(true);
   };
 }
 
