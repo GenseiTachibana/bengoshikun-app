@@ -149,7 +149,7 @@
 // ・先生が「承認して公開」を押したときだけ、このアプリが WordPress に公開の操作をする
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ============================================================
-const VERSION = 'v1.3';
+const VERSION = 'v1.3.1';
 const SEO_INDEX = '検索対策/改善案.json';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
@@ -788,15 +788,25 @@ async function renderSeoItem(kid) {
 }
 
 // 公開中の記事に「直し」を当てる（すべての「直す前の文」が1か所ずつ見つかったときだけ）
+// 文の場所を探す。そのままで見つからなければ、空行の数の違いだけは許して探す（WordPressが空行を足すことがあるため）
+function findSpans(raw, needle) {
+  if (!needle) return [];
+  const spans = []; let i = raw.indexOf(needle);
+  while (i !== -1) { spans.push([i, i + needle.length]); i = raw.indexOf(needle, i + 1); }
+  if (spans.length) return spans;
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(needle.split(/\n(?:[ \t]*\n)*/).map(escRe).join('\\n(?:[ \\t]*\\n)*'), 'g');
+  for (const m of raw.matchAll(re)) spans.push([m.index, m.index + m[0].length]);
+  return spans;
+}
 function applyHunks(raw, hunks) {
   const spots = []; let done = 0;
-  const count = (s, x) => (x ? s.split(x).length - 1 : 0);
   for (const h of hunks) {
-    const c = count(raw, h['前']);
-    const a = h['後'] && h['後'] !== h['前'] ? count(raw, h['後']) : 0;
+    const found = findSpans(raw, h['前']); const c = found.length;
+    const a = h['後'] && h['後'] !== h['前'] ? findSpans(raw, h['後']).length : 0;
     // すでに直っている（「直した後の文」があり、「直す前の文」は無いか、直した後の文の中にだけある）→ 二重に直さない
     if (a === 1 && h['後'].trim() && (c === 0 || (c === 1 && h['後'].includes(h['前'])))) done++;
-    else if (c === 1) { const p = raw.indexOf(h['前']); spots.push([p, p + h['前'].length, h['後']]); }
+    else if (c === 1) spots.push([found[0][0], found[0][1], h['後']]);
     else return { text: null, why: c === 0 ? '直す前の文が見つかりません（WordPressで直された記事の可能性）' : '直す前の文が2か所以上あります' };
   }
   spots.sort((a, b) => a[0] - b[0]);
