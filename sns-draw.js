@@ -140,12 +140,11 @@
     c.textAlign = 'left'; c.textBaseline = 'top';
     text(c, ['ポイント'], 310, 230, 52, 900, ACC, 1.2);
     await drawChara(c, '助手くん', POINT_FACE[i], 1010, 480, 330, 320);
-    // 見出しは、できれば1行に収める（文字を少し小さくしてでも、言葉の途中で折り返さない）
-    let hs = 84; c.font = `900 ${hs}px ${FONT}`; let hl = wrap(c, p['見出し'], 860);
-    if (hl.length > 1) { const fs = fitSize(c, [p['見出し']], 860, 84, 66, 900); c.font = `900 ${fs}px ${FONT}`; if (c.measureText(p['見出し']).width <= 860) { hs = fs; hl = [p['見出し']]; } }
+    // 見出しの文字の大きさは、ポイント1〜3でそろえる（d._hs：3つとも1行に収まる大きさ。収まらなければ同じ大きさで折り返す）
+    const hs = d._hs || 84; c.font = `900 ${hs}px ${FONT}`; const hl = wrap(c, p['見出し'], 860);
     c.font = `700 56px ${FONT}`; const dl = wrap(c, p['説明'], 860);
-    const blockH = hl.length * hs * 1.3 + 44 + 6 + 44 + dl.length * 56 * 1.6;
-    let y = Math.max(510, 500 + (680 - blockH) / 2);
+    // 見出しの位置も、ポイント1〜3でそろえる
+    let y = 560;
     y = text(c, hl, 96, y, hs, 900, INK, 1.3, 'last') + 44;
     c.fillStyle = '#DCE7F0'; c.fillRect(96, y, 888, 6); y += 44;
     text(c, dl, 96, y, 56, 700, SUB, 1.6);
@@ -244,9 +243,15 @@
     text(c, ['監修：弁護士 立花玄成（福岡県弁護士会）', '※一般的な情報です。個別のご相談には', '　SNSではお答えできません。'], 120, 1060, 30, 500, SUB, 1.4);
   }
 
+  // ポイント1〜3の見出しを、同じ大きさで描くための大きさ（3つとも1行に収まる最大。最小66）
+  function pointHeadingSize(d) {
+    const cv = document.createElement('canvas'); const c = cv.getContext('2d');
+    return fitSize(c, d['ポイント'].map((p) => p['見出し']), 860, 84, 66, 900);
+  }
   async function drawSlides(d) {
     const out = [];
     const isNew = !!d['あるある'];
+    if (isNew) d = { ...d, _hs: pointHeadingSize(d) };
     const steps = isNew
       ? [(c) => cover2(c, d), (c) => aruaru(c, d), (c) => conclusion2(c, d), (c) => point2(c, d, 0), (c) => point2(c, d, 1), (c) => point2(c, d, 2), (c) => summary2(c, d), (c) => cta2(c, d)]
       : [(c) => cover(c, d), (c) => conclusion(c, d), (c) => point(c, d, 0), (c) => point(c, d, 1), (c) => point(c, d, 2), (c) => summary(c, d)];
