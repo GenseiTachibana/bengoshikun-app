@@ -99,45 +99,38 @@
     const t = d['表紙'], type = t['型'] || '数字';
     // カテゴリーの札
     c.font = `800 36px ${FONT}`; const cw = c.measureText(t['カテゴリー']).width;
-    c.fillStyle = ACC; rr(c, 96, 180, cw + 56, 66, 33); c.fill();
-    c.fillStyle = '#fff'; c.textBaseline = 'top'; c.fillText(t['カテゴリー'], 124, 194);
-    // 大きな文字（2行がいちばん読みやすい）
-    const lines = String(t['文字']).split('\n');
-    const size = fitSize(c, lines, 888, lines.length <= 2 ? 128 : 108, 64, 900);
-    let y = text(c, lines, 96, 290, size, 900, INK, 1.22, 'last');
-    // 型ごとの小さな飾り
-    const deco = { '数字': 'ポイントは3つ', '疑問': 'こたえは中で', '損しない': '先に知っておこう', 'あるある': 'それ、よくあります' }[type] || 'ポイントは3つ';
-    c.font = `800 40px ${FONT}`; const dw = c.measureText(deco).width;
-    c.fillStyle = GRN; rr(c, 96, y + 26, dw + 48, 64, 32); c.fill();
-    c.fillStyle = INK; c.fillText(deco, 120, y + 39);
-    // 型ごとの大きな薄い記号（数字型＝3、疑問型＝？、損しない型＝！、あるある型＝…）で、ひと目で中身の形が分かるように
+    c.fillStyle = ACC; rr(c, 96, 168, cw + 56, 66, 33); c.fill();
+    c.fillStyle = '#fff'; c.textBaseline = 'top'; c.fillText(t['カテゴリー'], 124, 182);
+    // 型ごとの大きな薄い記号（数字型＝3、疑問型＝？、損しない型＝！、あるある型＝…）
     const mark = { '数字': '3', '疑問': '？', '損しない': '！', 'あるある': '…' }[type] || '3';
-    c.font = `900 520px ${FONT}`; c.fillStyle = 'rgba(46,139,201,0.10)'; c.textBaseline = 'alphabetic'; c.fillText(mark, 90, 1080); c.textBaseline = 'top';
-    // キャラは大きく（感情を表情で）
-    await drawChara(c, t['キャラ'], t['表情'], 1010, 1212, 600, 520);
+    c.font = `900 500px ${FONT}`; c.fillStyle = 'rgba(46,139,201,0.10)'; c.textBaseline = 'alphabetic'; c.fillText(mark, 80, 1090); c.textBaseline = 'top';
+    // キャラが主役：大きく、右下から（表情で気持ちを伝える）
+    await drawChara(c, t['キャラ'], t['表情'], 1040, 1212, 690, 560);
+    // 大きな文字（本題だけ。2行がいちばん読みやすい）
+    const lines = String(t['文字']).split('\n');
+    const size = fitSize(c, lines, 888, lines.length <= 2 ? 124 : 104, 64, 900);
+    text(c, lines, 96, 262, size, 900, INK, 1.2, 'last');
     // 続きがあることを示す
     c.fillStyle = INK; rr(c, 96, 1112, 340, 76, 38); c.fill();
     c.font = `800 36px ${FONT}`; c.fillStyle = '#fff'; c.fillText('スワイプで読む ›', 124, 1132);
   }
   async function aruaru(c, d) {
     const a = d['あるある'];
-    text(c, ['こんなこと、ありませんか？'], 96, 186, 52, 900, ACC, 1.3);
-    c.font = `800 62px ${FONT}`; const lines = wrap(c, a['文字'], 800);
-    const h = lines.length * 62 * 1.5 + 90;
-    bubble(c, 96, 290, 888, h, 300, 'down', PALE);
-    text(c, lines, 140, 335, 62, 800, INK, 1.5);
-    await drawChara(c, a['キャラ'], a['表情'], 640, 1212, Math.min(640, 1212 - (290 + h + 70)), 520);
-    c.font = `800 34px ${FONT}`; c.fillStyle = SUB; c.textBaseline = 'top'; c.fillText(a['キャラ'], 700, 1150);
+    c.font = `800 64px ${FONT}`; const lines = wrap(c, a['文字'], 800);
+    const h = lines.length * 64 * 1.5 + 96;
+    bubble(c, 96, 190, 888, h, 360, 'down', PALE);
+    text(c, lines, 140, 238, 64, 800, INK, 1.5);
+    // 話している人を大きく
+    await drawChara(c, a['キャラ'], a['表情'], 700, 1212, Math.min(720, 1212 - (190 + h + 66)), 560);
   }
   async function conclusion2(c, d) {
-    await drawChara(c, '弁護士くん', '表情A', 380, 640, 470, 330);
-    bubble(c, 400, 200, 584, 200, 470, 'down', PALE);
-    text(c, ['まず結論から', 'お伝えしますね。'], 440, 236, 50, 800, INK, 1.35);
-    c.font = `900 60px ${FONT}`; const lines = wrap(c, d['結論'], 820);
-    const h = lines.length * 60 * 1.5 + 100;
-    c.fillStyle = CREAM; rr(c, 96, 690, 888, h, 40); c.fill(); c.lineWidth = 6; c.strokeStyle = '#FFDA55'; c.stroke();
-    text(c, ['結論'], 136, 718, 36, 900, ACC, 1.2);
-    text(c, lines, 136, 770, 60, 900, INK, 1.5);
+    text(c, ['結論'], 96, 180, 72, 900, ACC, 1.2);
+    c.font = `900 64px ${FONT}`; const lines = wrap(c, d['結論'], 810);
+    const h = lines.length * 64 * 1.5 + 90;
+    c.fillStyle = CREAM; rr(c, 96, 290, 888, h, 40); c.fill(); c.lineWidth = 6; c.strokeStyle = '#FFDA55'; c.stroke();
+    text(c, lines, 136, 335, 64, 900, INK, 1.5);
+    // 弁護士くんを大きく
+    await drawChara(c, '弁護士くん', '表情A', 1000, 1212, Math.min(620, 1212 - (290 + h + 40)), 520);
   }
   const POINT_FACE = ['分析モード', '平常時', 'うれしい・喜び'];
   async function point2(c, d, i) {
@@ -146,8 +139,7 @@
     c.font = `900 104px ${FONT}`; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 200, 298);
     c.textAlign = 'left'; c.textBaseline = 'top';
     text(c, ['ポイント'], 310, 230, 52, 900, ACC, 1.2);
-    if (i === 0) { c.fillStyle = INK; rr(c, 310, 300, 330, 56, 28); c.fill(); c.font = `800 32px ${FONT}`; c.fillStyle = '#fff'; c.fillText('分析モード、オン。', 330, 312); }
-    await drawChara(c, '助手くん', POINT_FACE[i], 1000, 470, 300, 300);
+    await drawChara(c, '助手くん', POINT_FACE[i], 1010, 480, 330, 320);
     // 見出しは、できれば1行に収める（文字を少し小さくしてでも、言葉の途中で折り返さない）
     let hs = 84; c.font = `900 ${hs}px ${FONT}`; let hl = wrap(c, p['見出し'], 860);
     if (hl.length > 1) { const fs = fitSize(c, [p['見出し']], 860, 84, 66, 900); c.font = `900 ${fs}px ${FONT}`; if (c.measureText(p['見出し']).width <= 860) { hs = fs; hl = [p['見出し']]; } }
