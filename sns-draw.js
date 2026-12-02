@@ -68,6 +68,27 @@
       return im.width * s;
     } catch (_) { return 0; }
   }
+  // キャラを候補の順に試して描く（素材集の絵が無ければ、次の候補＝いつもの表情の絵）
+  async function drawCharaAny(c, list, right, bottom, h, maxW) {
+    for (const [who, face] of list) { if (!who) continue; const w = await drawChara(c, who, face, right, bottom, h, maxW); if (w) return w; }
+    return 0;
+  }
+  // 3〜8枚目のキャラ：下書きの「場面のキャラ」に書いてあればそれ、無ければ素材集の絵（先生が合格させた絵）を主役に
+  const SCENE = {
+    '結論': [['弁護士くん', '本を開いて説明する'], ['弁護士くん', '表情A']],
+    'ポイント': [
+      [['助手くん', '指し棒で説明する（分析モード）'], ['助手くん', '分析モード']],
+      [['助手くん', '分析モード']],
+      [['助手くん', 'うれしい・喜び']],
+    ],
+    'まとめ': [['助手くん', 'チェックリストを持って喜ぶ'], ['弁護士くん', '表情B']],
+  };
+  function scene(d, key, i) {
+    const s = (d['場面のキャラ'] || {})[key]; const v = Array.isArray(s) ? s[i] : s;
+    const own = v && v['キャラ'] ? [[v['キャラ'], v['表情']]] : [];
+    const def = key === 'ポイント' ? SCENE['ポイント'][i] : (SCENE[key] || []);
+    return own.concat(def);
+  }
   function bubble(c, x, y, w, h, tailX, tailDir, fill) {
     c.fillStyle = fill || '#fff'; rr(c, x, y, w, h, 36); c.fill();
     c.beginPath();
@@ -130,7 +151,7 @@
     c.fillStyle = CREAM; rr(c, 96, 290, 888, h, 40); c.fill(); c.lineWidth = 6; c.strokeStyle = '#FFDA55'; c.stroke();
     text(c, lines, 136, 335, 64, 900, INK, 1.5);
     // 弁護士くんを大きく
-    await drawChara(c, '弁護士くん', '表情A', 1000, 1212, Math.min(620, 1212 - (290 + h + 40)), 520);
+    await drawCharaAny(c, scene(d, '結論'), 1000, 1212, Math.min(620, 1212 - (290 + h + 40)), 520);
   }
   const POINT_FACE = ['分析モード', '平常時', 'うれしい・喜び'];
   async function point2(c, d, i) {
@@ -139,7 +160,7 @@
     c.font = `900 104px ${FONT}`; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 200, 298);
     c.textAlign = 'left'; c.textBaseline = 'top';
     text(c, ['ポイント'], 310, 230, 52, 900, ACC, 1.2);
-    await drawChara(c, '助手くん', POINT_FACE[i], 1010, 480, 330, 320);
+    await drawCharaAny(c, scene(d, 'ポイント', i), 1010, 480, 330, 320);
     // 見出しの文字の大きさは、ポイント1〜3でそろえる（d._hs：3つとも1行に収まる大きさ。収まらなければ同じ大きさで折り返す）
     const hs = d._hs || 84; c.font = `900 ${hs}px ${FONT}`; const hl = wrap(c, p['見出し'], 860);
     c.font = `700 56px ${FONT}`; const dl = wrap(c, p['説明'], 860);
@@ -162,14 +183,25 @@
     });
     c.font = `700 50px ${FONT}`; const ml = wrap(c, d['まとめ'], 600);
     text(c, ml, 96, y + 30, 50, 700, SUB, 1.55);
-    await drawChara(c, '弁護士くん', '表情B', 1010, 1212, 1212 - (y + 10), 330);
+    await drawCharaAny(c, scene(d, 'まとめ'), 1010, 1212, 1212 - (y + 10), 330);
   }
   async function cta2(c, d) {
     text(c, ['保存して、', '必要なときに見返してね'], W / 2, 200, 66, 900, INK, 1.3, 'all', 'center');
     // 保存マーク
     c.save(); c.translate(W / 2 - 40, 400); c.fillStyle = ACC; c.beginPath(); c.moveTo(0, 0); c.lineTo(80, 0); c.lineTo(80, 100); c.lineTo(40, 70); c.lineTo(0, 100); c.closePath(); c.fill(); c.restore();
     text(c, ['大切な人にも、送ってあげてください'], W / 2, 540, 48, 800, ACC, 1.3, false, 'center');
-    await drawChara(c, 'ふたり', '手をつなぐ', 780, 1010, 400, 460);
+    // ふたりで「お願い」：弁護士くん（胸に手）と助手くん（おじぎ）。下書きで指定があればそのキャラ、絵が無ければ手をつなぐふたり
+    const own = scene(d, 'お願い').filter((x) => x[0]);
+    let drawn = 0;
+    if (!own.length) {
+      const ok = await Promise.all([chara('弁護士くん', '胸に手を当てて安心させる'), chara('助手くん', 'ぺこりとおじぎ')].map((p) => p.then(() => true, () => false)));
+      if (ok[0] && ok[1]) {
+        await drawChara(c, '弁護士くん', '胸に手を当てて安心させる', 545, 1010, 420, 320);
+        await drawChara(c, '助手くん', 'ぺこりとおじぎ', 850, 1010, 320, 290);
+        drawn = 1;
+      }
+    }
+    if (!drawn) await drawCharaAny(c, own.concat([['ふたり', '手をつなぐ']]), 780, 1010, 400, 460);
     c.fillStyle = CREAM; rr(c, 96, 1030, 888, 160, 36); c.fill();
     c.font = `800 38px ${FONT}`; const tl = `くわしくはブログ「${d['記事タイトル']}」で`;
     const ts = fitSize(c, [tl], 840, 38, 28, 800);
