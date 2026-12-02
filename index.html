@@ -164,7 +164,7 @@
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ・SNS（X・Instagram）は、先生が承認した投稿だけを、GitHubの自動実行が決まった時刻に出す（このアプリは投稿しない）
 // ============================================================
-const VERSION = 'v1.5';
+const VERSION = 'v1.6';
 const SEO_INDEX = '検索対策/改善案.json';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
@@ -950,6 +950,11 @@ async function snsHomeBox() {
       <div class="chips">${placeChip('X')}${placeChip('Instagram')}<span class="chip st-wait">確認待ち</span></div>
       <h3>${esc(snsDate(d))}のSNSの投稿</h3></a>`).join('');
     if (days.length) html += `<a class="card" href="#/sns"><div class="chips">${placeChip('X')}${placeChip('Instagram')}</div><h3>SNSの予定と結果 ›</h3></a>`;
+    try {
+      const ld = await ghRawOr(SNS_LEARN, {});
+      const lw = Object.values(ld['改善案'] || {}).filter((x) => x['状態'] === '承認待ち').length;
+      if (lw) html = `<a class="card seo-card" href="#/snslearn"><div class="chips"><span class="chip">SNSの学び直し</span><span class="chip st-wait">承認待ち ${lw}件</span></div><h3>SNSの改善案の承認 ›</h3></a>` + html;
+    } catch (_) {}
     box.innerHTML = html;
   } catch (_) {}
 }
@@ -967,6 +972,7 @@ async function renderSnsList() {
       ${['X', 'Instagram'].map((p) => `<div class="chips" style="margin-top:10px;align-items:center">${placeChip(p)}<span class="chip ${on(p) ? 'st-ok' : ''}">${on(p) ? '動いています' : '止めています'}</span></div>
         <button class="btn sub" data-place="${p}" data-on="${on(p) ? '0' : '1'}">${p}の自動投稿を${on(p) ? '止める' : '再開する'}</button>`).join('')}
     </div>`;
+  html += await learnBox();
   const days = Object.keys(st).sort().reverse().slice(0, 14);
   html += `<div class="section-title">日ごとの投稿</div>`;
   html += days.length ? days.map((d) => {
@@ -1144,6 +1150,124 @@ function wishSns(day) {
   };
 }
 
+// ============================================================
+// SNSの月1回の学び直し（毎月2日の朝に届く月報と、SNSの書き方の改善案）
+// ・承認すると：状態が「承認（反映待ち）」になり、GitHubの自動実行がすぐに書き方の決まり・道具に反映する
+// ・お願い（このアプリやMacでの作業が要るもの）は「了解」で記録する
+// ============================================================
+const SNS_LEARN = 'SNS/改善案.json';
+const LEARN_KIND = { '書き方': 'SNSの書き方', '道具': '点検の道具', 'お願い': 'お願いごと' };
+async function updateLearn(sid, patch, message) {
+  return updateJSON(SNS_LEARN, (d) => { d['改善案'] = d['改善案'] || {}; d['改善案'][sid] = { ...(d['改善案'][sid] || {}), ...patch }; return d; }, message);
+}
+function learnCard(sid, e) {
+  return `<a class="card" href="#/snslearn/${encodeURIComponent(sid)}">
+    <div class="chips"><span class="chip">${esc(LEARN_KIND[e['種類']] || e['種類'] || '')}</span><span class="chip ${SEO_STATUS[e['状態']] || ''}">${esc(e['状態'] || '')}</span><span class="muted">${esc(seoDate(e['作成日']))}</span></div>
+    <h3>${esc(e['題'] || sid)}</h3><div class="muted">${esc(e['要約'] || '')}</div>
+    ${e['回答'] ? `<div class="banner" style="margin:8px 0 0"><b>Claudeの回答：</b>${esc(e['回答'])}</div>` : ''}</a>`;
+}
+async function learnBox() {
+  try {
+    const d = await ghRawOr(SNS_LEARN, {});
+    const all = Object.values(d['改善案'] || {});
+    const waiting = all.filter((e) => e['状態'] === '承認待ち').length;
+    if (!d['最新の月報'] && !all.length) return '';
+    return `<a class="card seo-card" href="#/snslearn">
+      <div class="chips"><span class="chip">月1回の学び直し</span>${waiting ? `<span class="chip st-wait">承認待ち ${waiting}件</span>` : ''}</div>
+      <h3>SNSの月報${d['最新の月報'] ? `（${esc(seoDate(d['最新の月報']))}）` : ''} ›</h3>
+      <div class="muted">${waiting ? 'SNSの書き方の改善案の承認をお願いします。' : '毎月2日の朝に届きます。'}</div></a>`;
+  } catch (_) { return ''; }
+}
+async function renderSnsLearn() {
+  hideActions();
+  const back = '<a class="back" href="#/sns">‹ SNSへ</a>';
+  $view.innerHTML = back + '<div class="loading">読み込み中…</div>';
+  let d;
+  try { d = await ghRawOr(SNS_LEARN, {}); }
+  catch (e) { $view.innerHTML = back + `<div class="banner err">読み込めませんでした（${esc(e.message)}）。</div>`; return; }
+  const items = Object.entries(d['改善案'] || {}).sort((a, b) => b[0].localeCompare(a[0]));
+  const pick = (...s) => items.filter(([, e]) => s.includes(e['状態']));
+  const waiting = pick('承認待ち'), asking = pick('質問中'), pending = pick('承認（反映待ち）');
+  const done = pick('反映済み', '反映できず', '見送り', '了解').slice(0, 12);
+  let html = back + `<h2 style="font-size:20px;margin:4px 0 10px">SNSの月1回の学び直し</h2>`;
+  html += `<div class="section-title">承認をお願いします（${waiting.length}件）</div>`;
+  html += waiting.length ? waiting.map(([k, e]) => learnCard(k, e)).join('') : '<div class="card empty"><strong>承認待ちの改善案はありません</strong>毎月2日の朝に、月報といっしょに届きます。</div>';
+  if (asking.length) html += `<div class="section-title">ご質問・直しの依頼（次の記事づくりのときにClaudeが答えます）</div>` + asking.map(([k, e]) => learnCard(k, e)).join('');
+  if (pending.length) html += `<div class="section-title">反映の準備中（数分で反映されます）</div>` + pending.map(([k, e]) => learnCard(k, e)).join('');
+  html += `<div class="section-title">今月の月報</div><div class="card" id="report"><div class="loading">月報を読み込み中…</div></div>`;
+  if (done.length) html += `<div class="section-title">これまでの改善案</div>` + done.map(([k, e]) => learnCard(k, e)).join('');
+  $view.innerHTML = html;
+  const box = document.getElementById('report');
+  if (!d['最新の月報']) { box.innerHTML = '<div class="empty"><strong>まだ月報はありません</strong>毎月2日の朝に届きます（最初は2027年1月2日）。</div>'; return; }
+  try { box.innerHTML = mdFull(await ghGetRawText(d['最新の月報'])); }
+  catch (e) { box.innerHTML = `<div class="banner err">月報を読み込めませんでした（${esc(e.message)}）。</div>`; }
+}
+async function renderSnsLearnItem(sid) {
+  hideActions();
+  const back = '<a class="back" href="#/snslearn">‹ 学び直しへ</a>';
+  $view.innerHTML = back + '<div class="loading">読み込み中…</div>';
+  let d;
+  try { d = await ghRawOr(SNS_LEARN, {}); }
+  catch (e) { $view.innerHTML = back + `<div class="banner err">読み込めませんでした（${esc(e.message)}）。</div>`; return; }
+  const e = (d['改善案'] || {})[sid];
+  if (!e) { $view.innerHTML = back + '<div class="card empty"><strong>この改善案は見つかりません</strong></div>'; return; }
+  const st = e['状態'], isReq = e['種類'] === 'お願い';
+  let html = back + `<div class="chips" style="margin-bottom:6px"><span class="chip">${esc(LEARN_KIND[e['種類']] || e['種類'] || '')}</span><span class="chip ${SEO_STATUS[st] || ''}">${esc(st || '')}</span><span class="muted">${esc(sid)}</span></div>
+    <h2 style="font-size:20px;line-height:1.5;margin:4px 0 10px">${esc(e['題'] || sid)}</h2>
+    <div class="card">${mdFull(e['要約'])}</div>`;
+  if (e['回答']) html += `<div class="banner"><b>Claudeの回答</b>${mdFull(e['回答'])}</div>`;
+  if (e['先生のコメント'] && st === '質問中') html += `<div class="banner warn"><b>先生のご質問・ご依頼</b>（次の記事づくりのときにClaudeが答えます）<div class="note">${esc(e['先生のコメント'])}</div></div>`;
+  if (e['反映の結果']) html += `<div class="banner ${st === '反映済み' ? 'ok' : 'warn'}"><b>反映の結果</b>：${esc(e['反映の結果'])}</div>`;
+  if (e['見本'] && (e['見本']['前'] || e['見本']['後'])) {
+    html += `<div class="section-title">見本（投稿がどう変わるか）</div>
+      <div class="ba"><div class="card"><div class="lbl">今</div>${mdFull(e['見本']['前'])}</div><div class="card after"><div class="lbl">変えた後</div>${mdFull(e['見本']['後'])}</div></div>`;
+  }
+  if (e['お願いの文面']) html += `<div class="section-title">お願いしたいこと</div><div class="card">${mdFull(e['お願いの文面'])}</div>`;
+  html += `<details class="card"><summary>なぜ（数字と出典）</summary>${mdFull(e['なぜ'])}</details>`;
+  html += `<details class="card"><summary>炎上と事実の確認</summary>${mdFull(e['炎上と事実の確認'])}</details>`;
+  html += `<details class="card"><summary>広告ルールの確認</summary>${mdFull(e['広告ルールの確認'])}</details>`;
+  if ((e['変更'] || []).length) html += `<details class="card"><summary>変える決まりの文（くわしく）</summary>${e['変更'].map((c) => `<p><b>${esc(c['ファイル'])}</b></p><pre class="code">${esc('【今】\n' + c['前'] + '\n【変えた後】\n' + c['後'])}</pre>`).join('')}</details>`;
+  html += '<div id="learnfix"></div>';
+  $view.innerHTML = html;
+  if (st !== '承認待ち') return;
+  $actions.innerHTML = `<div class="row"><button class="btn sub" id="l_no">見送り</button><button class="btn ok" id="l_ok">${isReq ? '了解（やることに入れる）' : '承認して反映'}</button></div>
+    <div class="row"><button class="btn sub" id="l_ask" style="flex:1;font-size:14px;padding:8px">質問する・直してほしい</button></div>`;
+  $actions.hidden = false;
+  const fresh = async () => (((await ghRawOr(SNS_LEARN, {}))['改善案'] || {})[sid] || {});
+  document.getElementById('l_ok').onclick = async () => {
+    if (!confirm(isReq ? 'このお願いを了解として記録します。よろしいですか？' : '承認して反映します。\n\nSNSの書き方の決まり（または点検の道具）が数分で変わり、次の日の下書きから効きます。\n\nよろしいですか？')) return;
+    try {
+      const cur = await fresh();
+      if (cur['状態'] !== '承認待ち') { alert('この改善案はすでに処理されています。'); return route(); }
+      if (JSON.stringify(cur['変更'] || []) !== JSON.stringify(e['変更'] || [])) { alert('この改善案は、画面を開いたあとに新しくなっています。表示し直しますので、もう一度ご確認ください。'); return route(); }
+      busy('記録しています…');
+      await updateLearn(sid, { '状態': isReq ? '了解' : '承認（反映待ち）', '承認日時': nowJST() }, `アプリ：SNSの改善案 ${sid} を${isReq ? '了解' : '承認'}`);
+      alert(isReq ? '了解として記録しました。' : '承認しました。数分で反映されます。');
+      route();
+    } catch (err) { alert('記録できませんでした：' + err.message); route(); }
+  };
+  document.getElementById('l_no').onclick = async () => {
+    if (!confirm('この改善案を見送ります。よろしいですか？（同じ提案は、確かな新しい根拠が出るまで届きません）')) return;
+    try { busy('記録しています…'); await updateLearn(sid, { '状態': '見送り', '見送り日時': nowJST() }, `アプリ：SNSの改善案 ${sid} を見送り`); location.hash = '#/snslearn'; }
+    catch (err) { alert('記録できませんでした：' + err.message); route(); }
+  };
+  document.getElementById('l_ask').onclick = () => {
+    const box = document.getElementById('learnfix');
+    box.innerHTML = `<div class="card"><h3>質問・直してほしいこと</h3>
+      <p class="muted">次の記事づくり（毎日16:30）のときに、Claudeが答えるか、作り直して届けます（音声入力も使えます）。</p>
+      <textarea id="learntext" placeholder="例：クイズを増やすと、宣伝くさく見えませんか？／表紙の言い方をもう少しやわらかく。"></textarea>
+      <button class="btn" id="learnsend">送る</button></div>`;
+    box.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('learnsend').onclick = async () => {
+      const text = document.getElementById('learntext').value.trim();
+      if (!text) return;
+      try { await updateLearn(sid, { '状態': '質問中', '先生のコメント': text, '依頼日時': nowJST() }, `アプリ：SNSの改善案 ${sid} への質問`);
+        alert('送りました。次の記事づくりのときに届きます。'); location.hash = '#/snslearn'; }
+      catch (err) { alert('送れませんでした：' + err.message); }
+    };
+  };
+}
+
 // ---------- 通知 ----------
 function b64ToU8(b64) {
   const s = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -1230,6 +1354,8 @@ function route(force) {
   if (h.startsWith('#/a/')) return renderArticle(Number(h.slice(4)));
   if (h === '#/settings') return renderSettings();
   if (!keyGet('token') || !keyGet('wp')) return renderHome(force);
+  if (h.startsWith('#/snslearn/')) return renderSnsLearnItem(decodeURIComponent(h.slice(11)));
+  if (h === '#/snslearn') return renderSnsLearn();
   if (h.startsWith('#/sns/')) return renderSnsDay(decodeURIComponent(h.slice(6)));
   if (h === '#/sns') return renderSnsList();
   if (h.startsWith('#/seo/')) return renderSeoItem(decodeURIComponent(h.slice(6)));
@@ -1247,7 +1373,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     try { navigator.clearAppBadge && navigator.clearAppBadge(); } catch (_) {}
     const h = location.hash || '';
-    if (Date.now() - lastLoad > 3 * 60 * 1000 && !h.startsWith('#/a/') && !h.startsWith('#/sns/')) route(true); // 読んでいる・直している画面は作り直さない
+    if (Date.now() - lastLoad > 3 * 60 * 1000 && !h.startsWith('#/a/') && !h.startsWith('#/sns/') && !h.startsWith('#/snslearn/')) route(true); // 読んでいる・直している画面は作り直さない
   }
 });
 try { navigator.clearAppBadge && navigator.clearAppBadge(); } catch (_) {}

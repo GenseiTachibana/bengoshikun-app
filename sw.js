@@ -1,5 +1,5 @@
 // たすけて！弁護士くん（記事の確認）アプリ：通知の受け取りと、画面の部品の保存（電波が弱いときのため）
-const CACHE = 'bk-shell-v6';
+const CACHE = 'bk-shell-v7';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './img/logo.png', './sns-draw.js'];
 
 self.addEventListener('install', (e) => {
