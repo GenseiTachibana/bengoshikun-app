@@ -1,5 +1,5 @@
 // たすけて！弁護士くん（記事の確認）アプリ：通知の受け取りと、画面の部品の保存（電波が弱いときのため）
-const CACHE = 'bk-shell-v3';
+const CACHE = 'bk-shell-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './img/logo.png'];
 
 self.addEventListener('install', (e) => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
-// 通知：文面は送り手（毎日夕方のクラウド）が暗号化して同封してくるので、受け取ったらすぐに出す
+// 通知：文面は送り手（毎日夕方の記事づくり・毎週土曜の検索対策のクラウド）が暗号化して同封してくるので、受け取ったらすぐに出す
 self.addEventListener('push', (e) => {
   let msg = null;
   try { if (e.data) msg = e.data.json(); } catch (_) {}
@@ -37,8 +37,8 @@ self.addEventListener('push', (e) => {
   const show = self.registration.showNotification(msg.title || 'たすけて！弁護士くん', {
     body: msg.body || '',
     icon: 'icon-192.png',
-    tag: 'bk-review',
-    data: { url: './' }
+    tag: msg.tag || 'bk-review',
+    data: { url: msg.url || './' }
   });
   let badge = Promise.resolve();
   try { if (msg.count && self.navigator.setAppBadge) badge = self.navigator.setAppBadge(msg.count).catch(() => {}); } catch (_) {}
@@ -47,9 +47,10 @@ self.addEventListener('push', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of all) { if ('focus' in c) { c.navigate && c.navigate('./'); return c.focus(); } }
-    return self.clients.openWindow('./');
+    for (const c of all) { if ('focus' in c) { c.navigate && c.navigate(url); return c.focus(); } }
+    return self.clients.openWindow(url);
   })());
 });

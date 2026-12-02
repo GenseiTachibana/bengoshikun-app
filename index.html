@@ -107,6 +107,25 @@
   details.card summary { font-weight: 800; cursor: pointer; }
   details.card .md { font-size: 14.5px; }
   .note { white-space: pre-wrap; font-size: 15px; }
+  /* 検索対策の画面 */
+  .seo-card { border-left: 5px solid var(--accent); }
+  .seo-card .big { font-size: 26px; font-weight: 800; line-height: 1.2; }
+  .chip.st-auto { background: var(--ok-soft); color: var(--ok); }
+  .mdx { overflow-wrap: anywhere; }
+  .mdx h1 { font-size: 20px; line-height: 1.5; margin: 4px 0 8px; }
+  .mdx h2 { font-size: 17px; margin: 22px 0 6px; padding: 5px 10px; background: var(--accent-soft); border-left: 5px solid var(--accent); border-radius: 6px; }
+  .mdx h3 { font-size: 16px; margin: 14px 0 4px; }
+  .mdx p { margin: 8px 0; } .mdx ul { padding-left: 1.2em; margin: 6px 0; } .mdx li { margin: 3px 0; }
+  .mdx a { color: var(--accent); }
+  .mdx .tbl { overflow-x: auto; margin: 8px 0; }
+  .mdx table { border-collapse: collapse; font-size: 14px; min-width: 100%; }
+  .mdx th, .mdx td { border: 1px solid var(--line); padding: 5px 7px; vertical-align: top; text-align: left; }
+  .mdx th { background: var(--accent-soft); }
+  .mdx code { font-size: 13px; background: var(--accent-soft); padding: 0 4px; border-radius: 4px; }
+  pre.code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 360px; overflow: auto; }
+  .ba { display: grid; gap: 10px; } @media (min-width: 640px) { .ba { grid-template-columns: 1fr 1fr; } }
+  .ba .card { margin: 0; } .ba .lbl { font-size: 13px; font-weight: 800; color: var(--muted); }
+  .ba .after { border: 2px solid var(--ok); }
 </style>
 </head>
 <body>
@@ -130,7 +149,8 @@
 // ・先生が「承認して公開」を押したときだけ、このアプリが WordPress に公開の操作をする
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ============================================================
-const VERSION = 'v1.2';
+const VERSION = 'v1.3';
+const SEO_INDEX = '検索対策/改善案.json';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
 const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
@@ -433,7 +453,8 @@ async function renderHome(force) {
   if (fixing.length) html += `<div class="section-title">Claudeが修正中（次の夕方に届きます）</div>` + fixing.map(([n, e]) => itemCard(n, e)).join('');
   if (scheduled.length) html += `<div class="section-title">公開予定</div>` + scheduled.map(([n, e]) => itemCard(n, e)).join('');
   if (done.length) html += `<div class="section-title">最近公開した記事</div>` + done.map(([n, e]) => itemCard(n, e)).join('');
-  $view.innerHTML = html;
+  $view.innerHTML = '<div id="seocard"></div>' + html;
+  seoHomeCard();
   // 公開後の片づけ（裏で）
   afterPublish(st).then((s2) => { if (s2 !== st && location.hash.replace(/^#\/?$/, '') === '') renderHome(); });
 }
@@ -574,6 +595,292 @@ async function cancelSchedule(no, e) {
   } catch (err) { alert('取り消せませんでした：' + err.message); route(); }
 }
 
+// ============================================================
+// 検索対策（毎週土曜の朝に届く週報と、承認が必要な改善案）
+// ・承認すると：公開済みの記事は、このアプリがその場で直す（「直す前の文」が見つかった記事だけ）
+//              道具・決まりの変更は、次の記事づくり（毎日16:30）のときにクラウドが反映する
+// ============================================================
+const SEO_STATUS = {
+  '承認待ち': 'st-wait', '質問中': 'st-wait', '承認（反映待ち）': 'st-ok', '反映済み': 'st-ok', '一部反映': 'st-wait',
+  '反映できず': 'st-wait', '見送り': '', '了解': 'st-ok', '自動で反映済み': 'st-auto', '戻す依頼': 'st-wait', '元に戻した': '', '戻せず': 'st-wait',
+};
+const KIND_LABEL = { '自動': '自動で直した決まり', '決まり': '記事の決まり', '道具': '道具の仕組み', '記事': '公開済みの記事', 'お願い': 'お願いごと' };
+let seoIdx = null, seoAt = 0;
+async function loadSeo(force) {
+  if (!seoIdx || force || Date.now() - seoAt > 3 * 60 * 1000) {
+    const res = await gh('/contents/' + encPath(SEO_INDEX), {}, 'application/vnd.github.raw+json');
+    if (res.status === 404) { seoIdx = { '改善案': {} }; }
+    else if (!res.ok) throw new Error('HTTP ' + res.status);
+    else seoIdx = await res.json();
+    seoAt = Date.now();
+  }
+  return seoIdx;
+}
+async function ghGetRawText(path) {
+  const res = await gh('/contents/' + encPath(path), {}, 'application/vnd.github.raw+json');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.text();
+}
+// 改善案の一覧を書きかえる（クラウドと同時に書いてもぶつからないよう、読み直してから自分の分だけ変える）
+async function updateSeo(kid, patch, message) {
+  for (let i = 0; i < 4; i++) {
+    const { data, sha } = await ghGetJSON(SEO_INDEX);
+    const idx = data || { '改善案': {} };
+    idx['改善案'] = idx['改善案'] || {};
+    idx['改善案'][kid] = { ...(idx['改善案'][kid] || {}), ...patch };
+    try { await ghPutJSON(SEO_INDEX, idx, sha, message); seoIdx = idx; seoAt = Date.now(); return idx; }
+    catch (e) { if (e.message !== 'CONFLICT') throw e; await new Promise((r) => setTimeout(r, 800)); }
+  }
+  throw new Error('保存がぶつかりました。もう一度押してください');
+}
+const kindsOf = (e) => (Array.isArray(e['種類']) ? e['種類'] : [e['種類']]).filter(Boolean);
+const seoDate = (p) => { const m = String(p || '').match(/(\d{4})-(\d{2})-(\d{2})/); return m ? `${Number(m[2])}月${Number(m[3])}日` : ''; };
+
+// 週報などの Markdown を表示する（見出し・箇条書き・表・リンク・太字）
+function mdInline(s) {
+  let t = esc(s);
+  t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+  t = t.replace(/\[\[([^\]]+)\]\]/g, '$1');
+  t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return t;
+}
+function mdFull(text) {
+  const lines = String(text || '').replace(/\r/g, '').split('\n');
+  let html = '', i = 0;
+  while (i < lines.length) {
+    const s = lines[i];
+    if (/^```/.test(s)) { let j = i + 1, buf = []; while (j < lines.length && !/^```/.test(lines[j])) buf.push(lines[j++]); html += `<pre class="code">${esc(buf.join('\n'))}</pre>`; i = j + 1; continue; }
+    const h = s.match(/^(#{1,3}) (.*)$/);
+    if (h) { html += `<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`; i++; continue; }
+    if (/^\s*\|/.test(s)) {
+      const rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) {
+        const cells = lines[i].trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        if (!cells.every((c) => /^:?-{2,}:?$/.test(c))) rows.push(cells);
+        i++;
+      }
+      if (rows.length) html += `<div class="tbl"><table><tr>${rows[0].map((c) => `<th>${mdInline(c)}</th>`).join('')}</tr>${rows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+      continue;
+    }
+    if (/^\s*[-*] /.test(s)) {
+      html += '<ul>';
+      while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
+        const m = lines[i].match(/^(\s*)[-*] (.*)$/);
+        html += `<li${m[1].length >= 2 ? ' style="margin-left:1.1em;list-style:circle"' : ''}>${mdInline(m[2])}</li>`; i++;
+      }
+      html += '</ul>'; continue;
+    }
+    if (s.trim()) html += `<p>${mdInline(s.trim())}</p>`;
+    i++;
+  }
+  return `<div class="mdx">${html}</div>`;
+}
+
+// ホームのいちばん上の札
+async function seoHomeCard() {
+  try {
+    const idx = await loadSeo();
+    const all = Object.values(idx['改善案'] || {});
+    const waiting = all.filter((e) => e['状態'] === '承認待ち').length;
+    if (!idx['最新の週報'] && !all.length) return;
+    const box = document.getElementById('seocard');
+    if (box) box.innerHTML = `<a class="card seo-card" href="#/seo">
+      <div class="chips"><span class="chip">検索対策</span>${waiting ? `<span class="chip st-wait">承認待ち ${waiting}件</span>` : ''}</div>
+      <h3>検索対策の週報${idx['最新の週報'] ? `（${esc(seoDate(idx['最新の週報']))}）` : ''} ›</h3>
+      <div class="muted">${waiting ? '承認をお願いしたい改善案があります。' : '毎週土曜の朝に届きます。'}</div></a>`;
+  } catch (_) {}
+}
+
+function seoItemCard(kid, e) {
+  return `<a class="card" href="#/seo/${encodeURIComponent(kid)}">
+    <div class="chips">${kindsOf(e).map((k) => `<span class="chip">${esc(KIND_LABEL[k] || k)}</span>`).join('')}<span class="chip ${SEO_STATUS[e['状態']] || ''}">${esc(e['状態'] || '')}</span><span class="muted">${esc(seoDate(e['作成日']))}</span></div>
+    <h3>${esc(e['題'] || kid)}</h3><div class="muted">${esc(e['要約'] || '')}</div>
+    ${e['回答'] ? `<div class="banner" style="margin:8px 0 0"><b>Claudeの回答：</b>${esc(e['回答'])}</div>` : ''}</a>`;
+}
+
+async function renderSeo(force) {
+  hideActions();
+  $view.innerHTML = '<a class="back" href="#/">‹ 一覧へ</a><div class="loading">読み込み中…</div>';
+  let idx;
+  try { idx = await loadSeo(force); }
+  catch (e) { $view.innerHTML = `<a class="back" href="#/">‹ 一覧へ</a><div class="banner err">読み込めませんでした（${esc(e.message)}）。</div>`; return; }
+  const items = Object.entries(idx['改善案'] || {}).sort((a, b) => b[0].localeCompare(a[0]));
+  const pick = (...s) => items.filter(([, e]) => s.includes(e['状態']));
+  const waiting = pick('承認待ち'), asking = pick('質問中'), pending = pick('承認（反映待ち）', '戻す依頼');
+  const autos = pick('自動で反映済み').slice(0, 8), done = pick('反映済み', '一部反映', '反映できず', '見送り', '了解', '元に戻した', '戻せず').slice(0, 10);
+  let html = `<a class="back" href="#/">‹ 一覧へ</a>`;
+  html += `<div class="section-title">承認をお願いします（${waiting.length}件）</div>`;
+  html += waiting.length ? waiting.map(([k, e]) => seoItemCard(k, e)).join('') : '<div class="card empty"><strong>承認待ちの改善案はありません</strong>毎週土曜の朝に、週報といっしょに届きます。</div>';
+  if (asking.length) html += `<div class="section-title">ご質問・直しの依頼（次の土曜にClaudeが答えます）</div>` + asking.map(([k, e]) => seoItemCard(k, e)).join('');
+  if (pending.length) html += `<div class="section-title">反映の準備中（次の記事づくりのときに反映）</div>` + pending.map(([k, e]) => seoItemCard(k, e)).join('');
+  if (autos.length) html += `<div class="section-title">自動で直した、新しい記事の決まり</div>` + autos.map(([k, e]) => seoItemCard(k, e)).join('');
+  html += `<div class="section-title">今週の週報</div><div class="card" id="report"><div class="loading">週報を読み込み中…</div></div>`;
+  if (done.length) html += `<div class="section-title">これまでの改善案</div>` + done.map(([k, e]) => seoItemCard(k, e)).join('');
+  $view.innerHTML = html;
+  const box = document.getElementById('report');
+  if (!idx['最新の週報']) { box.innerHTML = '<div class="empty"><strong>まだ週報はありません</strong>毎週土曜の朝に届きます。</div>'; return; }
+  try { const md = await ghGetRawText(idx['最新の週報']); box.innerHTML = mdFull(md); }
+  catch (e) { box.innerHTML = `<div class="banner err">週報を読み込めませんでした（${esc(e.message)}）。</div>`; }
+}
+
+async function renderSeoItem(kid) {
+  hideActions();
+  $view.innerHTML = '<a class="back" href="#/seo">‹ 検索対策へ</a><div class="loading">読み込み中…</div>';
+  let idx, d;
+  try { idx = await loadSeo(true); d = await ghGetRawJSON(`検索対策/改善案/${kid}.json`); }
+  catch (e) { $view.innerHTML = `<a class="back" href="#/seo">‹ 検索対策へ</a><div class="banner err">読み込めませんでした（${esc(e.message)}）。</div>`; return; }
+  const e = (idx['改善案'] || {})[kid] || {};
+  const kinds = kindsOf(e), st = e['状態'];
+  const arts = d['記事'] || [];
+  let html = `<a class="back" href="#/seo">‹ 検索対策へ</a>
+    <div class="chips" style="margin-bottom:6px">${kinds.map((k) => `<span class="chip">${esc(KIND_LABEL[k] || k)}</span>`).join('')}<span class="chip ${SEO_STATUS[st] || ''}">${esc(st || '')}</span><span class="muted">${esc(kid)}</span></div>
+    <h2 style="font-size:20px;line-height:1.5;margin:4px 0 10px">${esc(d['題'] || e['題'] || kid)}</h2>
+    <div class="card">${mdFull(d['要約'] || e['要約'])}</div>`;
+  if (e['回答'] || d['回答']) html += `<div class="banner"><b>Claudeの回答</b>${mdFull(d['回答'] || e['回答'])}</div>`;
+  if (e['先生のコメント'] && st === '質問中') html += `<div class="banner warn"><b>先生のご質問・ご依頼</b>（次の土曜にClaudeが答えます）<div class="note">${esc(e['先生のコメント'])}</div></div>`;
+  if (e['反映の結果']) html += `<div class="banner ${st === '反映済み' || st === '元に戻した' ? 'ok' : 'warn'}"><b>反映の結果</b>：${esc(e['反映の結果'])}</div>`;
+  if (d['見本'] && (d['見本']['前'] || d['見本']['後'])) {
+    html += `<div class="section-title">見本（${kinds.includes('記事') ? '記事の見え方' : 'どう変わるか'}）</div>
+      <div class="ba"><div class="card"><div class="lbl">直す前</div>${mdFull(d['見本']['前'])}</div><div class="card after"><div class="lbl">直した後</div>${mdFull(d['見本']['後'])}</div></div>`;
+  }
+  if (arts.length) {
+    html += `<div class="section-title">直す公開済みの記事（${arts.length}本）</div><div class="card"><ul class="steps" style="padding-left:1.1em">` +
+      arts.map((a) => {
+        const r = (e['記事の反映'] || {})[String(a['No'])];
+        return `<li>${a['URL'] ? `<a href="${esc(a['URL'])}" target="_blank" rel="noopener">${esc((a['タイトル'] || '').split('｜')[0])}</a>` : esc(a['タイトル'] || ('No ' + a['No']))}
+          <span class="muted">${r ? '［' + esc(r) + '］' : a['反映できる見込み'] === false ? '［自動では直せない見込み：' + esc(a['見込みの理由'] || '') + '］' : ''}${a['項目'] && a['項目'].title ? '（タイトルも変更）' : ''}${a['項目'] && a['項目'].excerpt ? '（説明文も変更）' : ''}</span></li>`;
+      }).join('') + '</ul></div>';
+  }
+  if (d['お願いの文面']) html += `<div class="section-title">お願いの文面</div><div class="card">${mdFull(d['お願いの文面'])}</div>`;
+  html += `<details class="card"><summary>なぜ（もとになった手法と出典）</summary>${mdFull(d['なぜ'])}</details>`;
+  html += `<details class="card"><summary>このブログに合う理由</summary>${mdFull(d['このブログに合う理由'])}${d['やらないとどうなるか'] ? '<p class="muted">やらないと：' + mdInline(d['やらないとどうなるか']) + '</p>' : ''}</details>`;
+  html += `<details class="card"><summary>広告ルールの確認</summary>${mdFull(d['広告ルールの確認'])}</details>`;
+  if ((d['変更するファイル'] || []).length || d['変更'] || d['自動の変更'] || arts.some((a) => (a['直し'] || []).length)) {
+    html += `<details class="card" id="tech"><summary>くわしい変更（専門的な内容）</summary><div id="techbody" class="muted">開くと読み込みます</div></details>`;
+  }
+  html += '<div id="seofix"></div>';
+  $view.innerHTML = html;
+  const tech = document.getElementById('tech');
+  if (tech) tech.addEventListener('toggle', async () => {
+    const b = document.getElementById('techbody'); if (!tech.open || b.dataset.done) return; b.dataset.done = '1';
+    let t = '';
+    if ((d['変更するファイル'] || []).length) t += `<p>変えるファイル：${d['変更するファイル'].map(esc).join('、')}</p>`;
+    if (d['変更']) { try { t += `<pre class="code">${esc((await ghGetRawText(d['変更'])).slice(0, 12000))}</pre>`; } catch (_) { t += '<p>変更の中身を読み込めませんでした。</p>'; } }
+    for (const c of d['自動の変更'] || []) t += `<p><b>${esc(c['ファイル'])}</b></p><pre class="code">${esc('【前】\n' + c['前'] + '\n【後】\n' + c['後'])}</pre>`;
+    for (const a of arts) for (const h of a['直し'] || []) t += `<p><b>記事No ${a['No']}</b></p><pre class="code">${esc('【前】\n' + h['前'].slice(0, 1500) + '\n【後】\n' + h['後'].slice(0, 1500))}</pre>`;
+    b.className = ''; b.innerHTML = t || '<p>ありません</p>';
+  });
+  // ボタン
+  const onlyRequest = kinds.length === 1 && kinds[0] === 'お願い';
+  if (st === '承認待ち') {
+    $actions.innerHTML = `<div class="row"><button class="btn sub" id="s_no">見送り</button><button class="btn ok" id="s_ok">${onlyRequest ? '了解（やることに入れる）' : '承認して反映'}</button></div>
+      <div class="row"><button class="btn sub" id="s_ask" style="flex:1;font-size:14px;padding:8px">質問する・直してほしい</button></div>`;
+    $actions.hidden = false;
+    document.getElementById('s_ok').onclick = () => (onlyRequest ? seoAck(kid) : seoApprove(kid, d));
+    document.getElementById('s_no').onclick = () => seoReject(kid);
+    document.getElementById('s_ask').onclick = () => seoAsk(kid);
+  } else if (st === '自動で反映済み') {
+    $actions.innerHTML = `<div class="row"><button class="btn sub" id="s_back" style="flex:1">元に戻してほしい</button></div>`;
+    $actions.hidden = false;
+    document.getElementById('s_back').onclick = () => seoRevert(kid);
+  }
+}
+
+// 公開中の記事に「直し」を当てる（すべての「直す前の文」が1か所ずつ見つかったときだけ）
+function applyHunks(raw, hunks) {
+  const spots = []; let done = 0;
+  const count = (s, x) => (x ? s.split(x).length - 1 : 0);
+  for (const h of hunks) {
+    const c = count(raw, h['前']);
+    const a = h['後'] && h['後'] !== h['前'] ? count(raw, h['後']) : 0;
+    // すでに直っている（「直した後の文」があり、「直す前の文」は無いか、直した後の文の中にだけある）→ 二重に直さない
+    if (a === 1 && h['後'].trim() && (c === 0 || (c === 1 && h['後'].includes(h['前'])))) done++;
+    else if (c === 1) { const p = raw.indexOf(h['前']); spots.push([p, p + h['前'].length, h['後']]); }
+    else return { text: null, why: c === 0 ? '直す前の文が見つかりません（WordPressで直された記事の可能性）' : '直す前の文が2か所以上あります' };
+  }
+  spots.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < spots.length; i++) if (spots[i - 1][1] > spots[i][0]) return { text: null, why: '直しどうしが重なっています' };
+  for (const [s, e, rep] of spots.reverse()) raw = raw.slice(0, s) + rep + raw.slice(e);
+  return { text: raw, why: hunks.length && done === hunks.length ? 'すでに直っていました' : 'OK' };
+}
+
+async function seoApprove(kid, d) {
+  try {
+    const fresh = await ghGetRawJSON(`検索対策/改善案/${kid}.json`);
+    if (JSON.stringify(fresh) !== JSON.stringify(d)) { alert('この改善案は、画面を開いたあとに新しくなっています。表示し直しますので、もう一度ご確認ください。'); return route(); }
+  } catch (_) {}
+  const arts = d['記事'] || [];
+  const hasPatch = !!d['変更'];
+  if (arts.length && !keyGet('wp')) return alert('WordPressのパスワードが保存されていません（設定で入れてください）。');
+  const parts = [];
+  if (arts.length) parts.push(`公開中の記事${arts.length}本を、今すぐ直します。`);
+  if (hasPatch) parts.push('記事の決まり・道具の仕組みは、次の記事づくり（毎日16:30）のときに反映されます。');
+  if (!confirm(`承認して反映します。\n\n${parts.join('\n')}\n\nよろしいですか？`)) return;
+  const idx = await loadSeo(true);
+  if (((idx['改善案'] || {})[kid] || {})['状態'] !== '承認待ち') { alert('この改善案はすでに処理されています。'); return route(); }
+  const result = {};
+  let ok = 0;
+  for (let i = 0; i < arts.length; i++) {
+    const a = arts[i];
+    busy(`記事を直しています（${i + 1}/${arts.length}）…`);
+    try {
+      const p = await wp(`/wp/v2/posts/${a['wp_id']}?context=edit&_fields=id,status,content`);
+      if (!['publish', 'future'].includes(p.status)) { result[a['No']] = 'できず：公開中ではありません'; continue; }
+      const r = applyHunks(p.content.raw, a['直し'] || []);
+      if (r.text === null) { result[a['No']] = 'できず：' + r.why; continue; }
+      const body = {};
+      if (r.text !== p.content.raw) body.content = r.text;
+      if (a['項目'] && a['項目'].title) body.title = a['項目'].title;
+      if (a['項目'] && a['項目'].excerpt) body.excerpt = a['項目'].excerpt;
+      if (Object.keys(body).length) await wp(`/wp/v2/posts/${a['wp_id']}`, { method: 'POST', json: body });
+      result[a['No']] = (r.why === 'すでに直っていました' && !body.title && !body.excerpt ? '済（すでに直っていました）' : '済') + ' ' + nowJST();
+      ok++;
+    } catch (err) {
+      result[a['No']] = 'できず：' + (err.message === 'WPKEY' ? 'WordPressのパスワードが正しくありません' : err.message);
+    }
+  }
+  const state = hasPatch ? '承認（反映待ち）' : !arts.length ? '反映済み' : ok === arts.length ? '反映済み' : ok ? '一部反映' : '反映できず';
+  busy('記録しています…');
+  try {
+    await updateSeo(kid, { '状態': state, '承認日時': nowJST(), ...(arts.length ? { '記事の反映': result } : {}), ...(hasPatch ? {} : { '反映日時': nowJST() }) },
+      `アプリ：検索対策 ${kid} を承認`);
+  } catch (err) { alert('記事は直しましたが、記録できませんでした：' + err.message + '\nもう一度開いて確かめてください。'); return route(); }
+  const ng = Object.entries(result).filter(([, v]) => v.startsWith('できず'));
+  alert((arts.length ? `記事${ok}本を直しました。` : '') + (ng.length ? `\n直せなかった記事が${ng.length}本あります（画面に理由が出ます）。` : '') +
+    (hasPatch ? '\n決まり・道具は、次の記事づくりのときに反映されます。' : '') || '承認しました。');
+  route();
+}
+async function seoReject(kid) {
+  if (!confirm('この改善案を見送ります。よろしいですか？（同じ提案は、確かな新しい根拠が出るまで届きません）')) return;
+  try { busy('記録しています…'); await updateSeo(kid, { '状態': '見送り', '見送り日時': nowJST() }, `アプリ：検索対策 ${kid} を見送り`); location.hash = '#/seo'; }
+  catch (err) { alert('記録できませんでした：' + err.message); route(); }
+}
+async function seoAck(kid) {
+  try { busy('記録しています…'); await updateSeo(kid, { '状態': '了解', '承認日時': nowJST() }, `アプリ：検索対策 ${kid} を了解`); location.hash = '#/seo'; }
+  catch (err) { alert('記録できませんでした：' + err.message); route(); }
+}
+async function seoRevert(kid) {
+  if (!confirm('この自動の変更を元に戻すよう、Claudeに頼みます（次の記事づくりのときに戻ります）。よろしいですか？')) return;
+  try { busy('記録しています…'); await updateSeo(kid, { '状態': '戻す依頼', '依頼日時': nowJST() }, `アプリ：検索対策 ${kid} を元に戻す依頼`); route(); }
+  catch (err) { alert('記録できませんでした：' + err.message); route(); }
+}
+function seoAsk(kid) {
+  const box = document.getElementById('seofix');
+  box.innerHTML = `<div class="card"><h3>質問・直してほしいこと</h3>
+    <p class="muted">次の土曜の朝に、Claudeが答えるか、作り直して届けます（音声入力も使えます）。</p>
+    <textarea id="seotext" placeholder="例：この変更で記事が長くなりすぎませんか？／見出しの言い方をもう少しやわらかく。"></textarea>
+    <button class="btn" id="seosend">送る</button></div>`;
+  box.scrollIntoView({ behavior: 'smooth' });
+  document.getElementById('seosend').onclick = async () => {
+    const text = document.getElementById('seotext').value.trim();
+    if (!text) return;
+    try { await updateSeo(kid, { '状態': '質問中', '先生のコメント': text, '依頼日時': nowJST() }, `アプリ：検索対策 ${kid} への質問`);
+      alert('送りました。次の土曜の朝に届きます。'); location.hash = '#/seo'; }
+    catch (err) { alert('送れませんでした：' + err.message); }
+  };
+}
+
 // ---------- 通知 ----------
 function b64ToU8(b64) {
   const s = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -658,6 +965,9 @@ function route(force) {
   const h = location.hash || '#/';
   if (h.startsWith('#/a/')) return renderArticle(Number(h.slice(4)));
   if (h === '#/settings') return renderSettings();
+  if (!keyGet('token') || !keyGet('wp')) return renderHome(force);
+  if (h.startsWith('#/seo/')) return renderSeoItem(decodeURIComponent(h.slice(6)));
+  if (h === '#/seo') return renderSeo(force);
   return renderHome(force);
 }
 window.addEventListener('hashchange', () => route());
