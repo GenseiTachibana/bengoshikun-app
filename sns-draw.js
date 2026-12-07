@@ -1,10 +1,12 @@
 // たすけて！弁護士くん：Instagramの画像を、このiPhoneで描く部品
 // ・クラウドが書いた文字（SNS/予定/日付.json の「画像」）から、1080×1350（縦4:5）の画像をつくる
-// ・「あるある」があれば新しい8枚の型（表紙・あるある・結論・ポイント3つ・まとめ・お願い）、なければ前の6枚の型
-// ・キャラは、表情の画像（img/）と、先生が合格させたAIの素材（img/assets/index.json）から選ぶ
+// ・「あるある」があれば「マンガ×図解」の型（2026-12-07 先生が選んだ型）：
+//     表紙・会話（2コマ）・ポイント3つ・ここに注意（◯✕。「注意」があるときだけ）・保存用の1枚・お願い → 8枚（注意がなければ7枚）
+//   なければ前の6枚の型（すでに作った下書きのため残す）
+// ・キャラは、表情の画像（img/）と、先生が合格させたAIの素材（img/assets/index.json）から選ぶ。左右の反転はしない
+// ・吹き出しのしっぽは、キャラの口の近くに向ける（口の位置は MOUTH。素材集の新しい絵は index.json の「口」）
 (function () {
   const W = 1080, H = 1350;
-  const BG = '#BFE3F9', INK = '#1E3550', SUB = '#3A4F66', ACC = '#2E8BC9', YEL = '#FFE27A', PALE = '#E3F1FB', GRN = '#A7D37B', CREAM = '#FFF7D1';
   const FONT = "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', sans-serif";
   const IMG = {
     '弁護士くん': { '表情A': 'bengoshi_A', '表情B': 'bengoshi_B', '表情C': 'bengoshi_C', '表情E': 'bengoshi_E', '表情F': 'bengoshi_F' },
@@ -12,6 +14,19 @@
     '助手くん': { '分析モード': 'joshu_bunseki', '驚き': 'joshu_odoroki', '困り顔': 'joshu_komari', 'うれしい・喜び': 'joshu_ureshii', '平常時': 'joshu_heijo' },
     '社長くん': { '悩み（マーク付き）': 'shacho_nayami', 'なるほど': 'shacho_naruhodo', '慌てる（マーク付き）': 'shacho_awateru', '決意': 'shacho_ketsui', 'ふむふむ': 'shacho_fumufumu', '通常時': 'shacho_tsujo' },
     'ふたり': { '手をつなぐ': 'duo_cta', 'そろって': 'duo_fv' },
+  };
+  // 絵ごとの口の位置（絵の幅・高さに対する割合。左上が 0,0）。2026-12-07 に1枚ずつ測った
+  const MOUTH = {
+    bengoshi_A: [0.57, 0.58], bengoshi_B: [0.46, 0.59], bengoshi_C: [0.55, 0.60], bengoshi_E: [0.36, 0.59], bengoshi_F: [0.60, 0.60],
+    irai_A: [0.41, 0.40], irai_B: [0.42, 0.39], irai_C: [0.42, 0.40],
+    joshu_bunseki: [0.47, 0.45], joshu_heijo: [0.48, 0.46], joshu_komari: [0.43, 0.44], joshu_odoroki: [0.50, 0.45], joshu_ureshii: [0.48, 0.37],
+    shacho_awateru: [0.47, 0.31], shacho_fumufumu: [0.45, 0.30], shacho_ketsui: [0.46, 0.30], shacho_naruhodo: [0.46, 0.30], shacho_nayami: [0.59, 0.31], shacho_tsujo: [0.45, 0.30],
+    duo_cta: [0.36, 0.59], duo_fv: [0.35, 0.60],
+    'assets/bengoshi_calendar': [0.41, 0.60], 'assets/bengoshi_hon_1': [0.59, 0.59], 'assets/bengoshi_kangaeru_2': [0.58, 0.58], 'assets/bengoshi_mune_1': [0.60, 0.58], 'assets/bengoshi_three': [0.35, 0.60],
+    'assets/duo_setsumei': [0.34, 0.59], 'assets/duo_yorokobu': [0.33, 0.61],
+    'assets/irai_atama_1': [0.45, 0.43], 'assets/irai_hotto_1': [0.45, 0.40], 'assets/irai_sumaho_2': [0.53, 0.44],
+    'assets/joshu_check_2': [0.48, 0.34], 'assets/joshu_hatena': [0.38, 0.57], 'assets/joshu_hirameki_bunseki': [0.45, 0.57], 'assets/joshu_ojigi_2': [0.41, 0.47], 'assets/joshu_sashibou_2': [0.54, 0.44],
+    'assets/shacho_denwa_2': [0.44, 0.27], 'assets/shacho_shorui_2': [0.55, 0.33],
   };
   const cache = {};
   const load = (src) => cache[src] || (cache[src] = new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = src; }));
@@ -21,32 +36,340 @@
     try { const r = await fetch('img/assets/index.json', { cache: 'no-store' }); assetIndex = r.ok ? await r.json() : []; } catch (_) { assetIndex = []; }
     return assetIndex;
   }
-  async function chara(who, face) {
+  // キャラの絵と、その口の位置
+  async function charaInfo(who, face) {
     const id = (IMG[who] || {})[face];
-    if (id) return load(`img/${id}.png`);
+    if (id) return { im: await load(`img/${id}.png`), mouth: MOUTH[id] || [0.5, 0.35] };
     const a = (await assets()).find((x) => x['キャラ'] === who && x['名前'] === face);
-    if (a) return load(`img/${a['ファイル']}`);
+    if (a) { const key = String(a['ファイル']).replace(/\.png$/, ''); return { im: await load(`img/${a['ファイル']}`), mouth: a['口'] || MOUTH[key] || [0.5, 0.35] }; }
     throw new Error('no chara');
   }
+  async function chara(who, face) { return (await charaInfo(who, face)).im; }
 
   function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
   const NG_HEAD = '、。，．・：；？！）」』】〕〉》ー…～ぁぃぅぇぉっゃゅょァィゥェォッャュョ％';
+  const NG_TAIL = '「『（【〔〈《';
+  const SEG = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
+  // 折り返し：言葉の切れ目で折る（行頭に「、。」などを置かない）。最後の行が1〜2字だけにならないようにする
   function wrap(c, text, maxW) {
     const out = [];
     for (const para of String(text || '').split('\n')) {
+      const toks = SEG ? [...SEG.segment(para)].map((x) => x.segment) : (para.match(/[A-Za-z0-9.,:%／/]+|./gu) || []);
       let line = '';
-      for (const tok of para.match(/[A-Za-z0-9.,:%／/]+|./gu) || []) {
-        if (line && c.measureText(line + tok).width > maxW && !NG_HEAD.includes(tok[0])) { out.push(line); line = tok; }
-        else line += tok;
+      const start = out.length;
+      for (const tok of toks) {
+        if (line && c.measureText(line + tok).width > maxW && !NG_HEAD.includes(tok[0])) {
+          if (c.measureText(tok).width > maxW) {
+            for (const ch of tok) { if (line && c.measureText(line + ch).width > maxW && !NG_HEAD.includes(ch)) { out.push(line); line = ch; } else line += ch; }
+          } else {
+            // 行の終わりに「（ などの開きかっこを残さない
+            let carry = '';
+            while (line.length > 1 && NG_TAIL.includes(line[line.length - 1])) { carry = line[line.length - 1] + carry; line = line.slice(0, -1); }
+            out.push(line); line = carry + tok;
+          }
+        } else line += tok;
       }
       out.push(line);
+      const last = out.length - 1;
+      if (last > start && [...out[last]].length <= 3 && [...out[last - 1]].length > 8) {
+        const segs = SEG ? [...SEG.segment(out[last - 1])].map((x) => x.segment) : [...out[last - 1]];
+        let moved = '';
+        while (segs.length > 1 && [...(moved + out[last])].length < 6 && [...segs.join('')].length > 6) moved = segs.pop() + moved;
+        if (moved && !NG_HEAD.includes(moved[0])) { out[last - 1] = segs.join(''); out[last] = moved + out[last]; }
+      }
     }
     return out;
   }
-  function text(c, lines, x, y, size, weight, color, lh, mark, align) {
+  function fitSize(c, lines, maxW, size, min, weight) {
+    const w = () => { c.font = `${weight} ${size}px ${FONT}`; return Math.max(...lines.map((l) => c.measureText(l).width)); };
+    while (w() > maxW && size > min) size -= 2;
+    return size;
+  }
+  // 前の型のために入れた改行（文の途中の \n）は外す。文の終わり（。！？）の改行だけ残す
+  const flow = (t) => String(t || '').replace(/([^。！？!?])\n/g, '$1');
+  // 箱に収まる大きさで折り返す（幅 maxW・高さ maxH）
+  function fitWrap(c, text, maxW, maxH, size, min, weight, lh) {
+    for (;;) {
+      c.font = `${weight} ${size}px ${FONT}`;
+      const ls = wrap(c, text, maxW);
+      if (ls.length * size * lh <= maxH || size <= min) return { size, lines: ls };
+      size -= 2;
+    }
+  }
+
+  // ================= マンガ×図解の型（2026-12-07） =================
+  const K = { navy: '#1F2A4A', sub: '#46526B', yel: '#FFD43B', yelL: '#FFF1B8', cream: '#FFF8E7', orange: '#FF6B35', red: '#EF4B4B', redL: '#FFE4E1', green: '#1FA463', greenL: '#DDF5E7', white: '#fff' };
+  const F = (w, s) => `${w} ${s}px ${FONT}`;
+  // 漫画ふうの箱：紺の太い線＋ずらした影（キャラの手描きの線に合わせる）
+  function box(c, x, y, w, h, o = {}) {
+    const r = o.r ?? 36, sh = o.sh ?? 12, lw = o.lw ?? 7;
+    if (sh) { c.fillStyle = K.navy; rr(c, x + sh, y + sh, w, h, r); c.fill(); }
+    c.fillStyle = o.fill || K.white; rr(c, x, y, w, h, r); c.fill();
+    if (lw) { c.lineWidth = lw; c.strokeStyle = K.navy; c.lineJoin = 'round'; c.stroke(); }
+  }
+  function bubblePath(c, x, y, w, h, r, side, base, tip, tw) {
+    c.beginPath(); c.moveTo(x + r, y);
+    if (side === 'top') { c.lineTo(base - tw, y); c.lineTo(tip[0], tip[1]); c.lineTo(base + tw, y); }
+    c.lineTo(x + w - r, y); c.arcTo(x + w, y, x + w, y + r, r);
+    if (side === 'right') { c.lineTo(x + w, base - tw); c.lineTo(tip[0], tip[1]); c.lineTo(x + w, base + tw); }
+    c.lineTo(x + w, y + h - r); c.arcTo(x + w, y + h, x + w - r, y + h, r);
+    if (side === 'bottom') { c.lineTo(base + tw, y + h); c.lineTo(tip[0], tip[1]); c.lineTo(base - tw, y + h); }
+    c.lineTo(x + r, y + h); c.arcTo(x, y + h, x, y + h - r, r);
+    if (side === 'left') { c.lineTo(x, base + tw); c.lineTo(tip[0], tip[1]); c.lineTo(x, base - tw); }
+    c.lineTo(x, y + r); c.arcTo(x, y, x + r, y, r); c.closePath();
+  }
+  // 吹き出し。mouth（口の位置）があれば、しっぽの先を口の少し手前に向ける
+  function bubble(c, x, y, w, h, mouth, o = {}) {
+    const r = o.r ?? 44, tw = o.tw ?? 28, sh = o.sh ?? 10;
+    let side = null, base = 0, tip = null;
+    if (mouth) {
+      const [mx, my] = mouth;
+      if (mx > x + w) side = 'right'; else if (mx < x) side = 'left'; else side = my > y + h / 2 ? 'bottom' : 'top';
+      const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+      const bx = side === 'left' ? x : side === 'right' ? x + w : clamp(mx, x + r + tw, x + w - r - tw);
+      const by = side === 'top' ? y : side === 'bottom' ? y + h : clamp(my, y + r + tw, y + h - r - tw);
+      base = side === 'left' || side === 'right' ? by : bx;
+      const dx = mx - bx, dy = my - by, d = Math.hypot(dx, dy) || 1, gap = Math.min(o.gap ?? 26, d * 0.4);
+      tip = [mx - dx / d * gap, my - dy / d * gap];
+    }
+    const path = () => (side ? bubblePath(c, x, y, w, h, r, side, base, tip, tw) : rr(c, x, y, w, h, r));
+    if (sh) { c.save(); c.translate(sh, sh); path(); c.fillStyle = K.navy; c.fill(); c.restore(); }
+    path(); c.fillStyle = o.fill || K.white; c.fill();
+    c.lineWidth = o.lw ?? 7; c.strokeStyle = K.navy; c.lineJoin = 'round'; c.stroke();
+  }
+  // 数字（期限・金額・数）だけをオレンジで書く
+  const NUM = /([0-9０-９]+(?:[.,．][0-9０-９]+)?(?:か月|ヶ月|カ月|年|日|万円|円|%|％|つ|回|人|時間|週間|歳|社|割|倍)?)/;
+  function rich(c, line, x, y, base, hi) {
+    let cx = x;
+    for (const seg of line.split(NUM)) { if (!seg) continue; c.fillStyle = (hi && NUM.test(seg)) ? hi : base; c.fillText(seg, cx, y); cx += c.measureText(seg).width; }
+  }
+  function lines(c, ls, x, y, size, weight, color, lh, o = {}) {
+    c.font = F(weight, size); c.textBaseline = 'top';
+    for (const l of ls) {
+      const w = c.measureText(l).width; const lx = o.align === 'center' ? x - w / 2 : x;
+      if (o.marker) { c.fillStyle = o.marker; c.fillRect(lx - 6, y + size * 0.55, w + 12, size * 0.42); }
+      rich(c, l, lx, y, color, o.hi);
+      y += size * lh;
+    }
+    return y;
+  }
+  // キャラを、中心x・足もとy・高さで描く（候補を順に試す）。描いた範囲と口の位置を返す。描けなければ null
+  async function charaAt(c, list, cx, bottom, h, maxW) {
+    for (const [who, face] of list) {
+      if (!who) continue;
+      try {
+        const { im, mouth } = await charaInfo(who, face);
+        let s = h / im.height; if (maxW && im.width * s > maxW) s = maxW / im.width;
+        const w = im.width * s, hh = im.height * s, x = cx - w / 2, y = bottom - hh;
+        c.drawImage(im, x, y, w, hh);
+        return { x, y, w, h: hh, mouth: [x + w * mouth[0], y + hh * mouth[1]] };
+      } catch (_) { /* 次の候補へ */ }
+    }
+    return null;
+  }
+  function halftone(c, x0, y0, x1, y1, color, corner) {
+    c.fillStyle = color;
+    for (let y = y0; y < y1; y += 34) for (let x = x0; x < x1; x += 34) {
+      const r = Math.max(0, 13 - Math.hypot(x - corner[0], y - corner[1]) / 40);
+      if (r > 0.8) { c.beginPath(); c.arc(x + ((y / 34) % 2) * 17, y, r, 0, Math.PI * 2); c.fill(); }
+    }
+  }
+  function dots(c, page, total, y) {
+    const g = 28, x0 = W / 2 - (total - 1) * g / 2;
+    for (let k = 0; k < total; k++) { c.beginPath(); c.arc(x0 + k * g, y, k === page - 1 ? 9 : 6.5, 0, Math.PI * 2); c.fillStyle = k === page - 1 ? K.navy : 'rgba(31,42,74,0.22)'; c.fill(); }
+  }
+  async function logo(c, x, y, h) { try { const lg = await load('img/logo.png'); c.drawImage(lg, x, y, lg.width * h / lg.height, h); } catch (_) {} }
+  function chip(c, text, x, y, size, fill, color, align) {
+    c.font = F(800, size); const w = c.measureText(text).width + size * 1.3, h = size * 1.7; const lx = align === 'right' ? x - w : x;
+    c.fillStyle = fill; rr(c, lx, y, w, h, h / 2); c.fill(); c.fillStyle = color; c.textBaseline = 'middle'; c.fillText(text, lx + size * 0.65, y + h / 2 + 1); c.textBaseline = 'top';
+    return w;
+  }
+  function icoBookmark(c, x, y, s, col) { c.fillStyle = col; c.beginPath(); c.moveTo(x, y); c.lineTo(x + s * 0.8, y); c.lineTo(x + s * 0.8, y + s); c.lineTo(x + s * 0.4, y + s * 0.72); c.lineTo(x, y + s); c.closePath(); c.fill(); }
+  function icoPlane(c, x, y, s, col) { c.fillStyle = col; c.beginPath(); c.moveTo(x, y + s * 0.45); c.lineTo(x + s, y); c.lineTo(x + s * 0.62, y + s); c.lineTo(x + s * 0.45, y + s * 0.58); c.closePath(); c.fill(); }
+
+  // 場面ごとのキャラ：下書きの「場面のキャラ」に書いてあればそれ、無ければ決まった絵（無ければ、いつもの表情の絵）
+  const SCENE = {
+    '結論': [['弁護士くん', '表情A']],
+    'ポイント': [
+      [['助手くん', '指し棒で説明する（分析モード）'], ['助手くん', '分析モード']],
+      [['弁護士くん', '本を開いて説明する'], ['弁護士くん', '表情A']],
+      [['助手くん', 'ひらめく（分析モード）'], ['助手くん', 'うれしい・喜び']],
+    ],
+    'まとめ': [['助手くん', 'チェックリストを持って喜ぶ'], ['助手くん', 'うれしい・喜び']],
+  };
+  function scene(d, key, i) {
+    const s = (d['場面のキャラ'] || {})[key]; const v = Array.isArray(s) ? s[i] : s;
+    const own = v && v['キャラ'] ? [[v['キャラ'], v['表情']]] : [];
+    const def = key === 'ポイント' ? SCENE['ポイント'][i] : (SCENE[key] || []);
+    return own.concat(def);
+  }
+
+  async function frame3(c, page, total) {
+    c.fillStyle = K.cream; c.fillRect(0, 0, W, H);
+    await logo(c, 52, 40, 54);
+    c.font = F(800, 30); c.fillStyle = K.sub; c.textAlign = 'right'; c.textBaseline = 'top'; c.fillText(`${page} / ${total}`, W - 56, 54); c.textAlign = 'left';
+    dots(c, page, total, 1306);
+  }
+  // 1枚目：表紙（黄色の地・大きな文字・大きなキャラ・口から出るひとこと）
+  async function cover3(c, d) {
+    const t = d['表紙'];
+    c.fillStyle = K.yel; c.fillRect(0, 0, W, H);
+    halftone(c, 560, 0, W + 40, 560, 'rgba(255,255,255,0.55)', [W, 0]);
+    halftone(c, 0, 1000, 520, H + 40, 'rgba(255,170,0,0.35)', [0, H]);
+    await logo(c, 52, 44, 66);
+    if (t['カテゴリー']) chip(c, t['カテゴリー'], W - 52, 50, 34, K.navy, K.white, 'right');
+    const ls = String(t['文字']).split('\n');
+    const size = fitSize(c, ls, 966, 168, 90, 900);
+    let y = 168;
+    ls.forEach((l, i) => {
+      c.font = F(900, size); c.textBaseline = 'top';
+      if (i === ls.length - 1) {
+        const w = c.measureText(l).width;
+        c.save(); c.translate(52, y); c.rotate(-0.025); box(c, -10, size * 0.02, w + 44, size * 1.12, { r: 18, sh: 10, lw: 7 }); rich(c, l, 12, size * 0.1, K.navy, K.orange); c.restore();
+      } else rich(c, l, 52, y, K.navy, K.orange);
+      y += size * 1.22;
+    });
+    const top = y + 24;
+    const r = await charaAt(c, [[t['キャラ'], t['表情']]], 800, H + 60, Math.min(900, H + 60 - top), 660);
+    if (t['ひとこと'] && r) {
+      const maxW = Math.min(560, r.mouth[0] - 52 - 150);
+      const f = fitWrap(c, t['ひとこと'], maxW - 80, 260, 62, 44, 900, 1.3);
+      c.font = F(900, f.size); const bw = Math.max(...f.lines.map((l) => c.measureText(l).width)) + 84, bh = f.lines.length * f.size * 1.3 + 64;
+      const by = Math.max(top + 30, Math.min(1170 - bh, r.mouth[1] - bh * 0.55));
+      bubble(c, 52, by, bw, bh, r.mouth);
+      lines(c, f.lines, 52 + 42, by + 34, f.size, 900, K.navy, 1.3, { hi: K.orange });
+    }
+    c.fillStyle = K.navy; rr(c, 52, 1206, 330, 84, 42); c.fill();
+    c.font = F(900, 38); c.fillStyle = K.yel; c.textBaseline = 'middle'; c.fillText('スワイプ →', 92, 1249); c.textBaseline = 'top';
+  }
+  // 2枚目：会話（上のコマ＝悩み、下のコマ＝弁護士くんの結論）
+  async function talk3(c, d) {
+    const q = d['あるある'];
+    // 1コマ目
+    c.save(); box(c, 40, 120, 1000, 560, { r: 10, sh: 0, lw: 8 }); rr(c, 40, 120, 1000, 560, 10); c.clip();
+    halftone(c, 40, 120, 1040, 680, 'rgba(31,42,74,0.07)', [40, 680]);
+    const r1 = await charaAt(c, [[q['キャラ'], q['表情']]], 240, 700, 540, 380);
+    c.restore();
+    c.lineWidth = 8; c.strokeStyle = K.navy; rr(c, 40, 120, 1000, 560, 10); c.stroke();
+    const f1 = fitWrap(c, flow(q['文字']), 500, 400, 52, 38, 800, 1.45);
+    c.font = F(800, f1.size); const w1 = Math.max(...f1.lines.map((l) => c.measureText(l).width)) + 80, h1 = f1.lines.length * f1.size * 1.45 + 72;
+    const x1 = Math.max(380, Math.min(1010 - w1, r1 ? r1.x + r1.w + 16 : 450)), y1 = r1 ? Math.max(150, Math.min(650 - h1, r1.mouth[1] - h1 * 0.45)) : 150 + (500 - h1) / 2;
+    bubble(c, x1, y1, w1, h1, r1 && r1.mouth);
+    lines(c, f1.lines, x1 + 40, y1 + 38, f1.size, 800, K.navy, 1.45, { hi: K.orange });
+    // 2コマ目
+    c.save(); box(c, 40, 712, 1000, 560, { r: 10, sh: 0, lw: 8, fill: '#FFFDF6' }); rr(c, 40, 712, 1000, 560, 10); c.clip();
+    c.fillStyle = K.yelL;
+    for (let a = 0; a < 18; a++) { const t0 = a * Math.PI / 9, t1 = t0 + Math.PI / 18; c.beginPath(); c.moveTo(850, 1000); c.lineTo(850 + 1200 * Math.cos(t0), 1000 + 1200 * Math.sin(t0)); c.lineTo(850 + 1200 * Math.cos(t1), 1000 + 1200 * Math.sin(t1)); c.fill(); }
+    const r2 = await charaAt(c, scene(d, '結論'), 860, 1292, 540, 360);
+    c.restore();
+    c.lineWidth = 8; c.strokeStyle = K.navy; rr(c, 40, 712, 1000, 560, 10); c.stroke();
+    const f2 = fitWrap(c, flow(d['結論']), 530, 380, 50, 36, 900, 1.45);
+    c.font = F(900, f2.size); const w2 = Math.max(400, Math.max(...f2.lines.map((l) => c.measureText(l).width)) + 80), h2 = f2.lines.length * f2.size * 1.45 + 124;
+    const y2 = r2 ? Math.max(742, Math.min(1242 - h2, r2.mouth[1] - h2 * 0.45)) : 742 + (500 - h2) / 2;
+    bubble(c, 70, y2, w2, h2, r2 && r2.mouth);
+    chip(c, '結論', 108, y2 + 30, 30, K.orange, K.white);
+    lines(c, f2.lines, 110, y2 + 98, f2.size, 900, K.navy, 1.45, { hi: K.orange });
+  }
+  // 3〜5枚目：ポイント
+  async function point3(c, d, i, nextLabel) {
+    const p = d['ポイント'][i];
+    c.save(); c.translate(150, 230); c.rotate(-0.06); box(c, -95, -95, 190, 190, { r: 95, sh: 10, fill: K.yel });
+    c.font = F(900, 150); c.fillStyle = K.navy; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 0, 8); c.restore();
+    c.textAlign = 'left'; c.textBaseline = 'top';
+    lines(c, ['ポイント'], 272, 168, 44, 900, K.orange, 1.2);
+    for (let k = 0; k < 3; k++) { c.fillStyle = k === i ? K.navy : 'rgba(31,42,74,0.18)'; rr(c, 274 + k * 76, 236, 64, 16, 8); c.fill(); }
+    box(c, 52, 360, 976, 600, { r: 40 });
+    const hs = d._hs || 92; c.font = F(900, hs); const hl = wrap(c, p['見出し'], 880);
+    let y = lines(c, hl, 100, 410, hs, 900, K.navy, 1.28, { marker: K.yel }) + 28;
+    c.setLineDash([14, 12]); c.strokeStyle = 'rgba(31,42,74,0.35)'; c.lineWidth = 5; c.beginPath(); c.moveTo(100, y); c.lineTo(980, y); c.stroke(); c.setLineDash([]); y += 38;
+    const f = fitWrap(c, p['説明'], 880, 880 - y, 58, 38, 700, 1.55);
+    lines(c, f.lines, 100, y, f.size, 700, K.sub, 1.55, { hi: K.orange });
+    await charaAt(c, scene(d, 'ポイント', i), 840, 1290, 400, 400);
+    lines(c, ['つぎは'], 64, 1040, 34, 800, K.orange, 1.2);
+    const nf = fitWrap(c, nextLabel, 520, 130, 44, 32, 900, 1.3);
+    const ny = lines(c, nf.lines, 64, 1090, nf.size, 900, K.navy, 1.3);
+    c.font = F(900, nf.size); const lw = c.measureText(nf.lines[nf.lines.length - 1]).width;
+    lines(c, ['→'], 76 + lw, ny - nf.size * 1.3, nf.size, 900, K.orange, 1.3);
+  }
+  // 6枚目：ここに注意（✕ よくある思いこみ → ◯ 正しくは）
+  async function caution3(c, d) {
+    const n = d['注意'];
+    chip(c, '！ ここに注意', 52, 130, 44, K.red, K.white);
+    box(c, 52, 250, 976, 330, { r: 36, fill: K.redL });
+    c.lineWidth = 22; c.strokeStyle = K.red; c.lineCap = 'round'; c.beginPath(); c.moveTo(108, 345); c.lineTo(208, 445); c.moveTo(208, 345); c.lineTo(108, 445); c.stroke(); c.lineCap = 'butt';
+    const fw = fitWrap(c, n['誤解'], 700, 240, 56, 40, 900, 1.4);
+    const wy = 290 + Math.max(0, (250 - fw.lines.length * fw.size * 1.4) / 2);
+    lines(c, fw.lines, 262, wy, fw.size, 900, K.navy, 1.4);
+    c.strokeStyle = 'rgba(239,75,75,0.75)'; c.lineWidth = 8; c.font = F(900, fw.size);
+    fw.lines.forEach((l, k) => { const w = c.measureText(l).width, ly = wy + k * fw.size * 1.4 + fw.size * 0.55; c.beginPath(); c.moveTo(256, ly); c.lineTo(268 + w, ly); c.stroke(); });
+    c.fillStyle = K.navy; c.beginPath(); c.moveTo(500, 612); c.lineTo(580, 612); c.lineTo(580, 650); c.lineTo(622, 650); c.lineTo(540, 722); c.lineTo(458, 650); c.lineTo(500, 650); c.closePath(); c.fill();
+    box(c, 52, 750, 976, 300, { r: 36, fill: K.greenL });
+    c.lineWidth = 22; c.strokeStyle = K.green; c.beginPath(); c.arc(158, 900, 56, 0, Math.PI * 2); c.stroke();
+    const ft = fitWrap(c, n['正しくは'], 700, 220, 60, 42, 900, 1.4);
+    lines(c, ft.lines, 262, 790 + Math.max(0, (220 - ft.lines.length * ft.size * 1.4) / 2), ft.size, 900, K.navy, 1.4, { hi: K.green, marker: 'rgba(31,164,99,0.18)' });
+    await charaAt(c, [['助手くん', 'はてなで困る'], ['助手くん', '困り顔']], 880, 268, 176, 170);
+    await charaAt(c, [['弁護士くん', '表情B']], 900, 1295, 240, 240);
+  }
+  // 7枚目：保存用の1枚（表紙の文字・3つの見出し・まとめ）
+  async function sheet3(c, d) {
+    chip(c, '保存用', 52, 122, 34, K.orange, K.white);
+    const tl = String(d['表紙']['文字']).replace(/\n/g, '');
+    const ts = fitSize(c, [tl], 976, 64, 40, 900); lines(c, [tl], 52, 196, ts, 900, K.navy, 1.2, { hi: K.orange });
+    box(c, 52, 300, 976, 570, { r: 40 });
+    let y = 326;
+    d['ポイント'].forEach((p, k) => {
+      c.fillStyle = K.yel; c.beginPath(); c.arc(130, y + 62, 46, 0, Math.PI * 2); c.fill(); c.lineWidth = 6; c.strokeStyle = K.navy; c.stroke();
+      c.font = F(900, 58); c.fillStyle = K.navy; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(k + 1), 130, y + 66); c.textAlign = 'left';
+      const f = fitWrap(c, p['見出し'], 790, 140, 52, 38, 900, 1.25);
+      c.textBaseline = 'top'; lines(c, f.lines, 200, y + 64 - f.lines.length * f.size * 1.25 / 2 + 4, f.size, 900, K.navy, 1.25, { hi: K.orange });
+      if (k < 2) { c.setLineDash([10, 10]); c.strokeStyle = 'rgba(31,42,74,0.3)'; c.lineWidth = 4; c.beginPath(); c.moveTo(96, y + 150); c.lineTo(984, y + 150); c.stroke(); c.setLineDash([]); }
+      y += 178;
+    });
+    c.save(); c.globalAlpha = 0; const rProbe = await charaAt(c, scene(d, 'まとめ'), 880, 1290, 340, 330); c.restore();
+    const f = fitWrap(c, flow(d['まとめ']), 620, 300, 48, 34, 800, 1.45);
+    c.font = F(800, f.size); const bw = Math.min(700, Math.max(...f.lines.map((l) => c.measureText(l).width)) + 80), bh = f.lines.length * f.size * 1.45 + 72;
+    const by = Math.max(915, Math.min(1270 - bh, (rProbe ? rProbe.mouth[1] : 1100) - bh * 0.5));
+    bubble(c, 52, by, bw, bh, rProbe && rProbe.mouth, { fill: K.yelL });
+    lines(c, f.lines, 92, by + 38, f.size, 800, K.navy, 1.45, { hi: K.orange });
+    await charaAt(c, scene(d, 'まとめ'), 880, 1290, 340, 330);
+  }
+  // 最後：お願い（保存・家族に送る・記事への案内・監修者の表示）
+  async function cta3(c, d) {
+    c.fillStyle = K.yel; c.fillRect(0, 0, W, H);
+    halftone(c, 560, 0, W + 40, 560, 'rgba(255,255,255,0.55)', [W, 0]);
+    await logo(c, 52, 40, 54);
+    lines(c, ['いざというときのために'], W / 2, 150, 54, 900, K.navy, 1.2, { align: 'center' });
+    c.font = F(900, 96); const w1 = c.measureText('保存しておこう').width;
+    c.save(); c.translate(W / 2, 290); c.rotate(-0.02); box(c, -w1 / 2 - 34, -14, w1 + 68, 140, { r: 22, sh: 12 });
+    c.fillStyle = K.navy; c.textBaseline = 'top'; c.textAlign = 'center'; c.fillText('保存しておこう', 0, 8); c.restore(); c.textAlign = 'left';
+    box(c, 170, 500, 340, 120, { r: 60, sh: 8 }); icoBookmark(c, 214, 527, 64, K.navy); lines(c, ['保存'], 300, 530, 56, 900, K.navy, 1.2);
+    box(c, 570, 500, 340, 120, { r: 60, sh: 8 }); icoPlane(c, 612, 530, 64, K.navy); lines(c, ['家族に送る'], 692, 538, 46, 900, K.navy, 1.2);
+    const own = scene(d, 'お願い').filter((x) => x[0]);
+    let drawn = false;
+    if (!own.length) {
+      const ok = await Promise.all([chara('弁護士くん', '胸に手を当てて安心させる'), chara('助手くん', 'ぺこりとおじぎ')].map((p) => p.then(() => true, () => false)));
+      if (ok[0] && ok[1]) {
+        await charaAt(c, [['弁護士くん', '胸に手を当てて安心させる']], 400, 1060, 400, 300);
+        await charaAt(c, [['助手くん', 'ぺこりとおじぎ']], 700, 1060, 300, 280);
+        drawn = true;
+      }
+    }
+    if (!drawn) await charaAt(c, own.concat([['ふたり', '手をつなぐ']]), W / 2, 1060, 400, 460);
+    // 記事名が長いときは2行にして、箱を上にのばす
+    const tf = fitWrap(c, `くわしくはブログ「${d['記事タイトル']}」`, 900, 38 * 1.3 * 2, 38, 30, 800, 1.3);
+    const extra = (tf.lines.length - 1) * tf.size * 1.3;
+    box(c, 52, 1080 - extra, 976, 190 + extra, { r: 30, sh: 10 });
+    lines(c, tf.lines, W / 2, 1108 - extra, tf.size, 800, K.navy, 1.3, { align: 'center' });
+    lines(c, ['プロフィールのリンクから → bengoshikun.jp'], W / 2, 1162, 38, 900, K.orange, 1.3, { align: 'center' });
+    lines(c, ['監修：弁護士 立花玄成（福岡県弁護士会）※一般的な情報です'], W / 2, 1220, 26, 600, K.sub, 1.3, { align: 'center' });
+  }
+
+  // ---------- 前の6枚の型（「あるある」が無い下書き用。すでに作った下書きのため残す） ----------
+  const BG = '#BFE3F9', INK = '#1E3550', SUB = '#3A4F66', ACC = '#2E8BC9', YEL = '#FFE27A', PALE = '#E3F1FB', CREAM = '#FFF7D1';
+  function text(c, ls, x, y, size, weight, color, lh, mark, align) {
     c.font = `${weight} ${size}px ${FONT}`; c.textBaseline = 'top'; c.textAlign = align || 'left';
-    lines.forEach((l, i) => {
-      if (mark && (mark === 'all' || i === lines.length - 1)) {
+    ls.forEach((l, i) => {
+      if (mark && (mark === 'all' || i === ls.length - 1)) {
         const w = c.measureText(l).width, x0 = align === 'center' ? x - w / 2 : x;
         c.fillStyle = YEL; rr(c, x0 - 8, y + size * 0.6, w + 16, size * 0.44, 10); c.fill();
       }
@@ -54,11 +377,6 @@
     });
     c.textAlign = 'left';
     return y;
-  }
-  function fitSize(c, lines, maxW, size, min, weight) {
-    const w = () => { c.font = `${weight} ${size}px ${FONT}`; return Math.max(...lines.map((l) => c.measureText(l).width)); };
-    while (w() > maxW && size > min) size -= 2;
-    return size;
   }
   async function drawChara(c, who, face, right, bottom, h, maxW) {
     try {
@@ -68,149 +386,6 @@
       return im.width * s;
     } catch (_) { return 0; }
   }
-  // キャラを候補の順に試して描く（素材集の絵が無ければ、次の候補＝いつもの表情の絵）
-  async function drawCharaAny(c, list, right, bottom, h, maxW) {
-    for (const [who, face] of list) { if (!who) continue; const w = await drawChara(c, who, face, right, bottom, h, maxW); if (w) return w; }
-    return 0;
-  }
-  // 3〜8枚目のキャラ：下書きの「場面のキャラ」に書いてあればそれ、無ければ素材集の絵（先生が合格させた絵）を主役に
-  const SCENE = {
-    '結論': [['弁護士くん', '本を開いて説明する'], ['弁護士くん', '表情A']],
-    'ポイント': [
-      [['助手くん', '指し棒で説明する（分析モード）'], ['助手くん', '分析モード']],
-      [['助手くん', '分析モード']],
-      [['助手くん', 'うれしい・喜び']],
-    ],
-    'まとめ': [['助手くん', 'チェックリストを持って喜ぶ'], ['弁護士くん', '表情B']],
-  };
-  function scene(d, key, i) {
-    const s = (d['場面のキャラ'] || {})[key]; const v = Array.isArray(s) ? s[i] : s;
-    const own = v && v['キャラ'] ? [[v['キャラ'], v['表情']]] : [];
-    const def = key === 'ポイント' ? SCENE['ポイント'][i] : (SCENE[key] || []);
-    return own.concat(def);
-  }
-  function bubble(c, x, y, w, h, tailX, tailDir, fill) {
-    c.fillStyle = fill || '#fff'; rr(c, x, y, w, h, 36); c.fill();
-    c.beginPath();
-    if (tailDir === 'down') { c.moveTo(tailX - 26, y + h - 2); c.lineTo(tailX + 4, y + h + 46); c.lineTo(tailX + 30, y + h - 2); }
-    else { c.moveTo(tailX - 26, y + 2); c.lineTo(tailX + 4, y - 46); c.lineTo(tailX + 30, y + 2); }
-    c.closePath(); c.fill();
-  }
-  function dots(c, page, total, y) {
-    const gap = 30, x0 = W / 2 - (total - 1) * gap / 2;
-    for (let k = 0; k < total; k++) { c.beginPath(); c.arc(x0 + k * gap, y, k === page - 1 ? 9 : 7, 0, Math.PI * 2); c.fillStyle = k === page - 1 ? ACC : 'rgba(30,53,80,0.18)'; c.fill(); }
-  }
-
-  // ---------- 新しい8枚の型 ----------
-  async function frame2(c, page, total, opt = {}) {
-    c.fillStyle = opt.bg || BG; c.fillRect(0, 0, W, H);
-    c.fillStyle = 'rgba(255,255,255,0.45)';
-    for (const [x, y, r] of [[1000, 70, 170], [40, 1300, 150], [700, 1340, 70]]) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
-    if (!opt.noPanel) {
-      c.save(); c.shadowColor = 'rgba(30,53,80,0.14)'; c.shadowBlur = 30; c.shadowOffsetY = 8;
-      c.fillStyle = '#fff'; rr(c, 48, 132, 984, 1080, 48); c.fill(); c.restore();
-    }
-    try { const lg = await load('img/logo.png'); c.drawImage(lg, 56, 38, lg.width * 70 / lg.height, 70); } catch (_) {}
-    c.font = `800 30px ${FONT}`; const lab = `${page} / ${total}`; const lw = c.measureText(lab).width;
-    c.fillStyle = 'rgba(255,255,255,0.9)'; rr(c, W - 56 - lw - 40, 52, lw + 40, 48, 24); c.fill();
-    c.fillStyle = INK; c.textBaseline = 'top'; c.fillText(lab, W - 56 - lw - 20, 61);
-    dots(c, page, total, 1268);
-  }
-  async function cover2(c, d) {
-    const t = d['表紙'], type = t['型'] || '数字';
-    // カテゴリーの札
-    c.font = `800 36px ${FONT}`; const cw = c.measureText(t['カテゴリー']).width;
-    c.fillStyle = ACC; rr(c, 96, 168, cw + 56, 66, 33); c.fill();
-    c.fillStyle = '#fff'; c.textBaseline = 'top'; c.fillText(t['カテゴリー'], 124, 182);
-    // 型ごとの大きな薄い記号（数字型＝3、疑問型＝？、損しない型＝！、あるある型＝…）
-    const mark = { '数字': '3', '疑問': '？', '損しない': '！', 'あるある': '…' }[type] || '3';
-    c.font = `900 500px ${FONT}`; c.fillStyle = 'rgba(46,139,201,0.10)'; c.textBaseline = 'alphabetic'; c.fillText(mark, 80, 1090); c.textBaseline = 'top';
-    // キャラが主役：大きく、右下から（表情で気持ちを伝える）
-    await drawChara(c, t['キャラ'], t['表情'], 1040, 1212, 690, 560);
-    // 大きな文字（本題だけ。2行がいちばん読みやすい）
-    const lines = String(t['文字']).split('\n');
-    const size = fitSize(c, lines, 888, lines.length <= 2 ? 124 : 104, 64, 900);
-    text(c, lines, 96, 262, size, 900, INK, 1.2, 'last');
-    // 続きがあることを示す
-    c.fillStyle = INK; rr(c, 96, 1112, 340, 76, 38); c.fill();
-    c.font = `800 36px ${FONT}`; c.fillStyle = '#fff'; c.fillText('スワイプで読む ›', 124, 1132);
-  }
-  async function aruaru(c, d) {
-    const a = d['あるある'];
-    c.font = `800 64px ${FONT}`; const lines = wrap(c, a['文字'], 800);
-    const h = lines.length * 64 * 1.5 + 96;
-    bubble(c, 96, 190, 888, h, 360, 'down', PALE);
-    text(c, lines, 140, 238, 64, 800, INK, 1.5);
-    // 話している人を大きく
-    await drawChara(c, a['キャラ'], a['表情'], 700, 1212, Math.min(720, 1212 - (190 + h + 66)), 560);
-  }
-  async function conclusion2(c, d) {
-    text(c, ['結論'], 96, 180, 72, 900, ACC, 1.2);
-    c.font = `900 64px ${FONT}`; const lines = wrap(c, d['結論'], 810);
-    const h = lines.length * 64 * 1.5 + 90;
-    c.fillStyle = CREAM; rr(c, 96, 290, 888, h, 40); c.fill(); c.lineWidth = 6; c.strokeStyle = '#FFDA55'; c.stroke();
-    text(c, lines, 136, 335, 64, 900, INK, 1.5);
-    // 弁護士くんを大きく
-    await drawCharaAny(c, scene(d, '結論'), 1000, 1212, Math.min(620, 1212 - (290 + h + 40)), 520);
-  }
-  const POINT_FACE = ['分析モード', '平常時', 'うれしい・喜び'];
-  async function point2(c, d, i) {
-    const p = d['ポイント'][i];
-    c.fillStyle = ACC; c.beginPath(); c.arc(200, 290, 86, 0, Math.PI * 2); c.fill();
-    c.font = `900 104px ${FONT}`; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 200, 298);
-    c.textAlign = 'left'; c.textBaseline = 'top';
-    text(c, ['ポイント'], 310, 230, 52, 900, ACC, 1.2);
-    await drawCharaAny(c, scene(d, 'ポイント', i), 1010, 480, 330, 320);
-    // 見出しの文字の大きさは、ポイント1〜3でそろえる（d._hs：3つとも1行に収まる大きさ。収まらなければ同じ大きさで折り返す）
-    const hs = d._hs || 84; c.font = `900 ${hs}px ${FONT}`; const hl = wrap(c, p['見出し'], 860);
-    c.font = `700 56px ${FONT}`; const dl = wrap(c, p['説明'], 860);
-    // 見出しの位置も、ポイント1〜3でそろえる
-    let y = 560;
-    y = text(c, hl, 96, y, hs, 900, INK, 1.3, 'last') + 44;
-    c.fillStyle = '#DCE7F0'; c.fillRect(96, y, 888, 6); y += 44;
-    text(c, dl, 96, y, 56, 700, SUB, 1.6);
-  }
-  async function summary2(c, d) {
-    text(c, ['まとめ'], 96, 186, 64, 900, ACC, 1.2);
-    let y = 290;
-    d['ポイント'].forEach((p, k) => {
-      c.fillStyle = PALE; rr(c, 96, y, 888, 120, 30); c.fill();
-      c.fillStyle = GRN; c.beginPath(); c.arc(160, y + 60, 34, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#fff'; c.lineWidth = 9; c.beginPath(); c.moveTo(143, y + 60); c.lineTo(157, y + 75); c.lineTo(180, y + 46); c.stroke();
-      c.font = `800 50px ${FONT}`; c.fillStyle = INK; c.textBaseline = 'middle';
-      const l = wrap(c, p['見出し'], 760)[0]; c.fillText(l, 220, y + 62); c.textBaseline = 'top';
-      y += 140;
-    });
-    c.font = `700 50px ${FONT}`; const ml = wrap(c, d['まとめ'], 600);
-    text(c, ml, 96, y + 30, 50, 700, SUB, 1.55);
-    await drawCharaAny(c, scene(d, 'まとめ'), 1010, 1212, 1212 - (y + 10), 330);
-  }
-  async function cta2(c, d) {
-    text(c, ['保存して、', '必要なときに見返してね'], W / 2, 200, 66, 900, INK, 1.3, 'all', 'center');
-    // 保存マーク
-    c.save(); c.translate(W / 2 - 40, 400); c.fillStyle = ACC; c.beginPath(); c.moveTo(0, 0); c.lineTo(80, 0); c.lineTo(80, 100); c.lineTo(40, 70); c.lineTo(0, 100); c.closePath(); c.fill(); c.restore();
-    text(c, ['大切な人にも、送ってあげてください'], W / 2, 540, 48, 800, ACC, 1.3, false, 'center');
-    // ふたりで「お願い」：弁護士くん（胸に手）と助手くん（おじぎ）。下書きで指定があればそのキャラ、絵が無ければ手をつなぐふたり
-    const own = scene(d, 'お願い').filter((x) => x[0]);
-    let drawn = 0;
-    if (!own.length) {
-      const ok = await Promise.all([chara('弁護士くん', '胸に手を当てて安心させる'), chara('助手くん', 'ぺこりとおじぎ')].map((p) => p.then(() => true, () => false)));
-      if (ok[0] && ok[1]) {
-        await drawChara(c, '弁護士くん', '胸に手を当てて安心させる', 545, 1010, 420, 320);
-        await drawChara(c, '助手くん', 'ぺこりとおじぎ', 850, 1010, 320, 290);
-        drawn = 1;
-      }
-    }
-    if (!drawn) await drawCharaAny(c, own.concat([['ふたり', '手をつなぐ']]), 780, 1010, 400, 460);
-    c.fillStyle = CREAM; rr(c, 96, 1030, 888, 160, 36); c.fill();
-    c.font = `800 38px ${FONT}`; const tl = `くわしくはブログ「${d['記事タイトル']}」で`;
-    const ts = fitSize(c, [tl], 840, 38, 28, 800);
-    text(c, [tl], W / 2, 1056, ts, 800, INK, 1.3, false, 'center');
-    text(c, ['プロフィールのリンク → bengoshikun.jp'], W / 2, 1116, 40, 900, ACC, 1.3, false, 'center');
-    text(c, ['監修：弁護士 立花玄成（福岡県弁護士会）　※一般的な情報です'], W / 2, 1214, 26, 600, SUB, 1.3, false, 'center');
-  }
-
-  // ---------- 前の6枚の型（「あるある」が無い下書き用。すでに作った下書きのため残す） ----------
   async function frame(c, page, total) {
     c.fillStyle = BG; c.fillRect(0, 0, W, H);
     c.fillStyle = 'rgba(255,255,255,0.45)';
@@ -228,23 +403,24 @@
     c.font = `700 34px ${FONT}`; const cw = c.measureText(t['カテゴリー']).width;
     rr(c, 120, 218, cw + 48, 60, 30); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 4; c.strokeStyle = ACC; c.stroke();
     c.fillStyle = ACC; c.textBaseline = 'top'; c.fillText(t['カテゴリー'], 144, 230);
-    const lines = String(t['文字']).split('\n');
-    const size = fitSize(c, lines, 840, 92, 56, 800);
-    text(c, lines, 120, 320, size, 800, INK, 1.32, 'last');
+    const ls = String(t['文字']).split('\n');
+    const size = fitSize(c, ls, 840, 92, 56, 800);
+    text(c, ls, 120, 320, size, 800, INK, 1.32, 'last');
     await drawChara(c, t['キャラ'], t['表情'], 990, 1190, 520);
     c.fillStyle = ACC; rr(c, 120, 1070, 300, 70, 35); c.fill();
     c.font = `800 34px ${FONT}`; c.fillStyle = '#fff'; c.fillText('スワイプで読む ›', 146, 1088);
   }
   async function conclusion(c, d) {
     text(c, ['まず結論'], 120, 222, 56, 800, ACC, 1.3);
-    c.font = `700 54px ${FONT}`; const lines = wrap(c, d['結論'], 760);
-    const h = lines.length * 54 * 1.55 + 70;
+    c.font = `700 54px ${FONT}`; const ls = wrap(c, d['結論'], 760);
+    const h = ls.length * 54 * 1.55 + 70;
     c.fillStyle = PALE; rr(c, 120, 330, 840, h, 36); c.fill();
     c.beginPath(); c.moveTo(300, 330 + h); c.lineTo(330, 330 + h + 50); c.lineTo(370, 330 + h); c.closePath(); c.fill();
-    text(c, lines, 160, 365, 54, 700, INK, 1.55);
+    text(c, ls, 160, 365, 54, 700, INK, 1.55);
     await drawChara(c, '弁護士くん', '表情A', 470, 1190, Math.min(470, 1190 - (330 + h + 60)));
     c.font = `700 32px ${FONT}`; c.fillStyle = SUB; c.fillText('弁護士くん', 520, 1120);
   }
+  const POINT_FACE = ['分析モード', '平常時', 'うれしい・喜び'];
   async function point(c, d, i) {
     const p = d['ポイント'][i];
     c.fillStyle = ACC; c.beginPath(); c.arc(200, 300, 72, 0, Math.PI * 2); c.fill();
@@ -275,22 +451,31 @@
     text(c, ['監修：弁護士 立花玄成（福岡県弁護士会）', '※一般的な情報です。個別のご相談には', '　SNSではお答えできません。'], 120, 1060, 30, 500, SUB, 1.4);
   }
 
-  // ポイント1〜3の見出しを、同じ大きさで描くための大きさ（3つとも1行に収まる最大。最小66）
+  // ポイント1〜3の見出しを、同じ大きさで描くための大きさ（3つとも1行に収まる最大。最小64）
   function pointHeadingSize(d) {
-    const cv = document.createElement('canvas'); const c = cv.getContext('2d');
-    return fitSize(c, d['ポイント'].map((p) => p['見出し']), 860, 84, 66, 900);
+    const c = document.createElement('canvas').getContext('2d');
+    return fitSize(c, d['ポイント'].map((p) => p['見出し']), 880, 92, 64, 900);
   }
   async function drawSlides(d) {
     const out = [];
     const isNew = !!d['あるある'];
-    if (isNew) d = { ...d, _hs: pointHeadingSize(d) };
-    const steps = isNew
-      ? [(c) => cover2(c, d), (c) => aruaru(c, d), (c) => conclusion2(c, d), (c) => point2(c, d, 0), (c) => point2(c, d, 1), (c) => point2(c, d, 2), (c) => summary2(c, d), (c) => cta2(c, d)]
-      : [(c) => cover(c, d), (c) => conclusion(c, d), (c) => point(c, d, 0), (c) => point(c, d, 1), (c) => point(c, d, 2), (c) => summary(c, d)];
+    let steps;
+    if (isNew) {
+      d = { ...d, _hs: pointHeadingSize(d) };
+      const caution = d['注意'] && d['注意']['誤解'] && d['注意']['正しくは'];
+      const after = caution ? 'ここに注意' : 'まとめ';
+      steps = [(c) => cover3(c, d), (c) => talk3(c, d),
+        (c) => point3(c, d, 0, d['ポイント'][1]['見出し']), (c) => point3(c, d, 1, d['ポイント'][2]['見出し']), (c) => point3(c, d, 2, after)];
+      if (caution) steps.push((c) => caution3(c, d));
+      steps.push((c) => sheet3(c, d), (c) => cta3(c, d));
+    } else {
+      steps = [(c) => cover(c, d), (c) => conclusion(c, d), (c) => point(c, d, 0), (c) => point(c, d, 1), (c) => point(c, d, 2), (c) => summary(c, d)];
+    }
     for (let i = 0; i < steps.length; i++) {
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const c = cv.getContext('2d');
-      if (isNew) await frame2(c, i + 1, steps.length); else await frame(c, i + 1, steps.length);
+      const own = isNew && (i === 0 || i === steps.length - 1);
+      if (isNew) { if (!own) await frame3(c, i + 1, steps.length); } else await frame(c, i + 1, steps.length);
       await steps[i](c);
       out.push(cv);
     }
