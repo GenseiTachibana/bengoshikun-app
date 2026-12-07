@@ -4,7 +4,8 @@
 //     表紙・会話（2コマ）・ポイント3つ・ここに注意（◯✕。「注意」があるときだけ）・保存用の1枚・お願い → 8枚（注意がなければ7枚）
 //   なければ前の6枚の型（すでに作った下書きのため残す）
 // ・キャラは、表情の画像（img/）と、先生が合格させたAIの素材（img/assets/index.json）から選ぶ。左右の反転はしない
-// ・吹き出しのしっぽは、キャラの口の近くに向ける（口の位置は MOUTH。素材集の新しい絵は index.json の「口」）
+// ・吹き出しは顔に重ねず（腕や肩に少しかかるのはよい）、しっぽは口へ向けて顔の輪郭で止める
+//   （口の位置は MOUTH、顔の範囲は FACE。素材集の新しい絵は index.json の「口」「顔」）
 (function () {
   const W = 1080, H = 1350;
   const FONT = "'Hiragino Sans', 'Hiragino Kaku Gothic ProN', sans-serif";
@@ -26,7 +27,26 @@
     'assets/duo_setsumei': [0.34, 0.59], 'assets/duo_yorokobu': [0.33, 0.61],
     'assets/irai_atama_1': [0.45, 0.43], 'assets/irai_hotto_1': [0.45, 0.40], 'assets/irai_sumaho_2': [0.53, 0.44],
     'assets/joshu_check_2': [0.48, 0.34], 'assets/joshu_hatena': [0.38, 0.57], 'assets/joshu_hirameki_bunseki': [0.45, 0.57], 'assets/joshu_ojigi_2': [0.41, 0.47], 'assets/joshu_sashibou_2': [0.54, 0.44],
-    'assets/shacho_denwa_2': [0.44, 0.27], 'assets/shacho_shorui_2': [0.55, 0.33],
+    'assets/shacho_denwa_2': [0.44, 0.27], 'assets/shacho_shorui_2': [0.54, 0.30],
+  };
+  // 絵ごとの顔の範囲 [左, 上, 右, 下]（割合）。吹き出しは顔に重ねない・しっぽは顔の輪郭で止める（2026-12-07 先生のご指示）
+  // ふたりの絵は顔を2つ書く（2つ目には口の位置も足す。吹き出しに近いほうが話す）。測っていない絵は、口のまわりを顔とみなす
+  const FACE = {
+    bengoshi_A: [0.25, 0.33, 0.89, 0.67], bengoshi_B: [0.21, 0.32, 0.78, 0.65], bengoshi_C: [0.24, 0.32, 0.85, 0.67], bengoshi_E: [0.16, 0.33, 0.56, 0.66], bengoshi_F: [0.25, 0.32, 0.91, 0.67],
+    irai_A: [0.07, 0.20, 0.72, 0.45], irai_B: [0.05, 0.20, 0.79, 0.45], irai_C: [0.05, 0.20, 0.78, 0.45],
+    joshu_bunseki: [0.12, 0.20, 0.70, 0.49], joshu_heijo: [0.26, 0.21, 0.70, 0.50], joshu_komari: [0.22, 0.19, 0.71, 0.49], joshu_odoroki: [0.32, 0.14, 0.70, 0.49], joshu_ureshii: [0.22, 0.20, 0.74, 0.41],
+    shacho_awateru: [0.17, 0.10, 0.79, 0.33], shacho_fumufumu: [0.09, 0.08, 0.92, 0.33], shacho_ketsui: [0.09, 0.09, 0.92, 0.33], shacho_naruhodo: [0.09, 0.09, 0.92, 0.33], shacho_nayami: [0.32, 0.10, 0.92, 0.34], shacho_tsujo: [0.09, 0.09, 0.91, 0.33],
+    duo_cta: [[0.16, 0.34, 0.58, 0.68], [0.65, 0.56, 0.88, 0.73, 0.75, 0.70]], duo_fv: [[0.18, 0.33, 0.56, 0.68], [0.65, 0.57, 0.85, 0.73, 0.75, 0.70]],
+    'assets/bengoshi_calendar': [0.16, 0.33, 0.57, 0.67], 'assets/bengoshi_hon_1': [0.22, 0.31, 0.90, 0.66], 'assets/bengoshi_kangaeru_2': [0.21, 0.31, 0.91, 0.66], 'assets/bengoshi_mune_1': [0.22, 0.32, 0.90, 0.67], 'assets/bengoshi_three': [0.15, 0.33, 0.55, 0.66],
+    'assets/duo_setsumei': [[0.13, 0.33, 0.47, 0.66], [0.59, 0.51, 0.90, 0.71, 0.75, 0.68]], 'assets/duo_yorokobu': [[0.13, 0.33, 0.53, 0.67], [0.69, 0.48, 0.91, 0.64, 0.81, 0.62]],
+    'assets/irai_atama_1': [0.15, 0.20, 0.78, 0.45], 'assets/irai_hotto_1': [0.18, 0.20, 0.85, 0.45], 'assets/irai_sumaho_2': [0.21, 0.22, 0.85, 0.45],
+    'assets/joshu_check_2': [0.27, 0.17, 0.76, 0.37], 'assets/joshu_hatena': [0.19, 0.37, 0.60, 0.60], 'assets/joshu_hirameki_bunseki': [0.22, 0.40, 0.70, 0.61], 'assets/joshu_ojigi_2': [0.14, 0.30, 0.72, 0.52], 'assets/joshu_sashibou_2': [0.33, 0.21, 0.77, 0.48],
+    'assets/shacho_denwa_2': [0.18, 0.09, 0.79, 0.33], 'assets/shacho_shorui_2': [0.30, 0.10, 0.89, 0.33],
+  };
+  // 顔の一覧 [{b: [左, 上, 右, 下], m: 口}]（1つ目の口は MOUTH。2つ目以降は5・6番目の数があれば口）
+  const faceList = (v, m) => {
+    if (!v) v = [Math.max(0, m[0] - 0.22), Math.max(0, m[1] - 0.22), Math.min(1, m[0] + 0.22), Math.min(1, m[1] + 0.05)];
+    return (Array.isArray(v[0]) ? v : [v]).map((f, i) => ({ b: f.slice(0, 4), m: i === 0 ? m : (f.length >= 6 ? f.slice(4, 6) : null) }));
   };
   const cache = {};
   const load = (src) => cache[src] || (cache[src] = new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ng; i.src = src; }));
@@ -36,12 +56,15 @@
     try { const r = await fetch('img/assets/index.json', { cache: 'no-store' }); assetIndex = r.ok ? await r.json() : []; } catch (_) { assetIndex = []; }
     return assetIndex;
   }
-  // キャラの絵と、その口の位置
+  // キャラの絵と、その口の位置・顔の範囲
   async function charaInfo(who, face) {
     const id = (IMG[who] || {})[face];
-    if (id) return { im: await load(`img/${id}.png`), mouth: MOUTH[id] || [0.5, 0.35] };
+    if (id) { const mouth = MOUTH[id] || [0.5, 0.35]; return { im: await load(`img/${id}.png`), mouth, faces: faceList(FACE[id], mouth) }; }
     const a = (await assets()).find((x) => x['キャラ'] === who && x['名前'] === face);
-    if (a) { const key = String(a['ファイル']).replace(/\.png$/, ''); return { im: await load(`img/${a['ファイル']}`), mouth: a['口'] || MOUTH[key] || [0.5, 0.35] }; }
+    if (a) {
+      const key = String(a['ファイル']).replace(/\.png$/, ''); const mouth = a['口'] || MOUTH[key] || [0.5, 0.35];
+      return { im: await load(`img/${a['ファイル']}`), mouth, faces: faceList(a['顔'] || FACE[key], mouth) };
+    }
     throw new Error('no chara');
   }
   async function chara(who, face) { return (await charaInfo(who, face)).im; }
@@ -70,12 +93,12 @@
         } else line += tok;
       }
       out.push(line);
-      const last = out.length - 1;
-      if (last > start && [...out[last]].length <= 3 && [...out[last - 1]].length > 8) {
+      const last = out.length - 1, n = (s) => [...s].length;
+      if (last > start && ((n(out[last]) <= 3 && n(out[last - 1]) > 8) || (n(out[last]) <= 2 && n(out[last - 1]) >= 4))) {
         const segs = SEG ? [...SEG.segment(out[last - 1])].map((x) => x.segment) : [...out[last - 1]];
         let moved = '';
-        while (segs.length > 1 && [...(moved + out[last])].length < 6 && [...segs.join('')].length > 6) moved = segs.pop() + moved;
-        if (moved && !NG_HEAD.includes(moved[0])) { out[last - 1] = segs.join(''); out[last] = moved + out[last]; }
+        while (segs.length > 1 && n(moved + out[last]) < 6 && n(segs.slice(0, -1).join('')) >= 3) moved = segs.pop() + moved;
+        if (moved && !NG_HEAD.includes(moved[0]) && c.measureText(moved + out[last]).width <= maxW) { out[last - 1] = segs.join(''); out[last] = moved + out[last]; }
       }
     }
     return out;
@@ -87,6 +110,12 @@
   }
   // 前の型のために入れた改行（文の途中の \n）は外す。文の終わり（。！？）の改行だけ残す
   const flow = (t) => String(t || '').replace(/([^。！？!?])\n/g, '$1');
+  // 短い文：改行（\n）のとおりの行のまま、幅 maxW に収まる大きさを探す（min まで下げても収まらなければ null）
+  function fitLines(c, text, maxW, size, min, weight) {
+    const ls = String(text || '').split('\n');
+    for (; size >= min; size -= 2) { c.font = `${weight} ${size}px ${FONT}`; if (Math.max(...ls.map((l) => c.measureText(l).width)) <= maxW) return { size, lines: ls }; }
+    return null;
+  }
   // 箱に収まる大きさで折り返す（幅 maxW・高さ maxH）
   function fitWrap(c, text, maxW, maxH, size, min, weight, lh) {
     for (;;) {
@@ -118,9 +147,27 @@
     if (side === 'left') { c.lineTo(x, base + tw); c.lineTo(tip[0], tip[1]); c.lineTo(x, base - tw); }
     c.lineTo(x, y + r); c.arcTo(x, y, x + r, y, r); c.closePath();
   }
-  // 吹き出し。mouth（口の位置）があれば、しっぽの先を口の少し手前に向ける
-  function bubble(c, x, y, w, h, mouth, o = {}) {
+  // 顔の形（顔の範囲に収まる、角の丸い楕円）の内側か
+  function inFace(f, px, py) {
+    const rx = (f.x1 - f.x0) / 2, ry = (f.y1 - f.y0) / 2;
+    return Math.pow(Math.abs(px - f.x0 - rx) / rx, 2.5) + Math.pow(Math.abs(py - f.y0 - ry) / ry, 2.5) <= 1;
+  }
+  // しっぽの先：口へ向かう線が、顔の輪郭に届く所で止める（顔を隠さない）
+  function tailTip(bx, by, mx, my, face, gap) {
+    const dx = mx - bx, dy = my - by, d = Math.hypot(dx, dy) || 1;
+    if (face && inFace(face, mx, my) && !inFace(face, bx, by)) {
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 30; k++) { const t = (lo + hi) / 2; if (inFace(face, bx + dx * t, by + dy * t)) hi = t; else lo = t; }
+      const t = Math.max(0, lo - 4 / d);
+      return [bx + dx * t, by + dy * t];
+    }
+    const g = Math.min(gap, d * 0.4);
+    return [mx - dx / d * g, my - dy / d * g];
+  }
+  // 吹き出し。who（charaAt の結果か、口の位置）があれば、しっぽを口へ向け、顔の輪郭で止める
+  function bubble(c, x, y, w, h, who, o = {}) {
     const r = o.r ?? 44, tw = o.tw ?? 28, sh = o.sh ?? 10;
+    const mouth = Array.isArray(who) ? who : who && who.mouth, face = who && who.faces ? who.faces[0] : null;
     let side = null, base = 0, tip = null;
     if (mouth) {
       const [mx, my] = mouth;
@@ -129,8 +176,7 @@
       const bx = side === 'left' ? x : side === 'right' ? x + w : clamp(mx, x + r + tw, x + w - r - tw);
       const by = side === 'top' ? y : side === 'bottom' ? y + h : clamp(my, y + r + tw, y + h - r - tw);
       base = side === 'left' || side === 'right' ? by : bx;
-      const dx = mx - bx, dy = my - by, d = Math.hypot(dx, dy) || 1, gap = Math.min(o.gap ?? 26, d * 0.4);
-      tip = [mx - dx / d * gap, my - dy / d * gap];
+      tip = tailTip(bx, by, mx, my, face, o.gap ?? 26);
     }
     const path = () => (side ? bubblePath(c, x, y, w, h, r, side, base, tip, tw) : rr(c, x, y, w, h, r));
     if (sh) { c.save(); c.translate(sh, sh); path(); c.fillStyle = K.navy; c.fill(); c.restore(); }
@@ -153,19 +199,40 @@
     }
     return y;
   }
-  // キャラを、中心x・足もとy・高さで描く（候補を順に試す）。描いた範囲と口の位置を返す。描けなければ null
+  // キャラを、中心x・足もとy・高さで描く（候補を順に試す）。描いた範囲・口の位置・顔の範囲を返す。描けなければ null
   async function charaAt(c, list, cx, bottom, h, maxW) {
     for (const [who, face] of list) {
       if (!who) continue;
       try {
-        const { im, mouth } = await charaInfo(who, face);
+        const { im, mouth, faces } = await charaInfo(who, face);
         let s = h / im.height; if (maxW && im.width * s > maxW) s = maxW / im.width;
         const w = im.width * s, hh = im.height * s, x = cx - w / 2, y = bottom - hh;
         c.drawImage(im, x, y, w, hh);
-        return { x, y, w, h: hh, mouth: [x + w * mouth[0], y + hh * mouth[1]] };
+        return { x, y, w, h: hh, mouth: [x + w * mouth[0], y + hh * mouth[1]], faces: faces.map((f) => ({ x0: x + w * f.b[0], y0: y + hh * f.b[1], x1: x + w * f.b[2], y1: y + hh * f.b[3], mouth: f.m ? [x + w * f.m[0], y + hh * f.m[1]] : null })) };
       } catch (_) { /* 次の候補へ */ }
     }
     return null;
+  }
+  // 吹き出しの置き場所（2026-12-07 先生のご指示：顔は隠さない。腕や肩に少しかかるのはよい。しっぽは口から）
+  // r＝charaAt の結果、side＝キャラの左右どちらに置くか、area＝置いてよい範囲
+  // fit(最大の幅) → {w, h, …}：その幅までで文を収めたときの吹き出しの大きさ
+  // 1) 顔の横（口の高さ）に置く。2) 横に場所がなければ、顔の下（肩や胸）に置いて、しっぽを上へ
+  function placeBubble(r, side, area, fit, o = {}) {
+    const M = o.margin ?? 34, sh = 10, minW = o.minW ?? 320, vy = o.vy ?? 0.5, maxW = o.maxW ?? 9999;
+    const faces = r ? r.faces : [];
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    // 話す人：ふたりの絵では、吹き出しに近いほうの顔
+    const talk = faces.filter((f) => f.mouth);
+    const sp = !talk.length ? null : talk.reduce((a, b) => (side === 'left' ? (b.x0 < a.x0 ? b : a) : (b.x1 > a.x1 ? b : a)));
+    const who = sp ? { mouth: sp.mouth, faces: [sp] } : null;
+    const my = sp ? sp.mouth[1] : (area.y0 + area.y1) / 2;
+    const near = side === 'left' ? Math.min(area.x1, ...faces.map((f) => f.x0 - M - sh)) : Math.max(area.x0, ...faces.map((f) => f.x1 + M));
+    const availW = side === 'left' ? near - area.x0 : area.x1 - near;
+    const beside = (s) => ({ ...s, who, x: side === 'left' ? area.x0 : Math.max(area.x0, Math.min(area.x1 - s.w, Math.max(near, o.prefX ?? near))), y: clamp(my - s.h * vy, area.y0, area.y1 - s.h) });
+    if (availW >= minW || !sp) return beside(fit(Math.min(maxW, availW)));
+    const s = fit(Math.min(maxW, area.x1 - area.x0)), y = Math.max(area.y0, Math.max(...faces.map((f) => f.y1)) + M);
+    if (y + s.h <= area.y1) return { ...s, who, x: side === 'left' ? area.x0 : area.x1 - s.w, y };
+    return beside(fit(Math.max(minW, availW)));
   }
   function halftone(c, x0, y0, x1, y1, color, corner) {
     c.fillStyle = color;
@@ -232,12 +299,12 @@
     const top = y + 24;
     const r = await charaAt(c, [[t['キャラ'], t['表情']]], 800, H + 60, Math.min(900, H + 60 - top), 660);
     if (t['ひとこと'] && r) {
-      const maxW = Math.min(560, r.mouth[0] - 52 - 150);
-      const f = fitWrap(c, t['ひとこと'], maxW - 80, 260, 62, 44, 900, 1.3);
-      c.font = F(900, f.size); const bw = Math.max(...f.lines.map((l) => c.measureText(l).width)) + 84, bh = f.lines.length * f.size * 1.3 + 64;
-      const by = Math.max(top + 30, Math.min(1170 - bh, r.mouth[1] - bh * 0.55));
-      bubble(c, 52, by, bw, bh, r.mouth);
-      lines(c, f.lines, 52 + 42, by + 34, f.size, 900, K.navy, 1.3, { hi: K.orange });
+      const P = placeBubble(r, 'left', { x0: 52, y0: top + 30, x1: W - 52, y1: 1170 }, (mw) => {
+        const f = fitLines(c, t['ひとこと'], mw - 84, 62, 46, 900) || fitWrap(c, t['ひとこと'], mw - 84, 260, 62, 44, 900, 1.3);
+        c.font = F(900, f.size); return { f, w: Math.max(...f.lines.map((l) => c.measureText(l).width)) + 84, h: f.lines.length * f.size * 1.3 + 64 };
+      }, { maxW: 560, minW: 300, vy: 0.55 });
+      bubble(c, P.x, P.y, P.w, P.h, P.who);
+      lines(c, P.f.lines, P.x + 42, P.y + 34, P.f.size, 900, K.navy, 1.3, { hi: K.orange });
     }
     c.fillStyle = K.navy; rr(c, 52, 1206, 330, 84, 42); c.fill();
     c.font = F(900, 38); c.fillStyle = K.yel; c.textBaseline = 'middle'; c.fillText('スワイプ →', 92, 1249); c.textBaseline = 'top';
@@ -251,11 +318,12 @@
     const r1 = await charaAt(c, [[q['キャラ'], q['表情']]], 240, 700, 540, 380);
     c.restore();
     c.lineWidth = 8; c.strokeStyle = K.navy; rr(c, 40, 120, 1000, 560, 10); c.stroke();
-    const f1 = fitWrap(c, flow(q['文字']), 500, 400, 52, 38, 800, 1.45);
-    c.font = F(800, f1.size); const w1 = Math.max(...f1.lines.map((l) => c.measureText(l).width)) + 80, h1 = f1.lines.length * f1.size * 1.45 + 72;
-    const x1 = Math.max(380, Math.min(1010 - w1, r1 ? r1.x + r1.w + 16 : 450)), y1 = r1 ? Math.max(150, Math.min(650 - h1, r1.mouth[1] - h1 * 0.45)) : 150 + (500 - h1) / 2;
-    bubble(c, x1, y1, w1, h1, r1 && r1.mouth);
-    lines(c, f1.lines, x1 + 40, y1 + 38, f1.size, 800, K.navy, 1.45, { hi: K.orange });
+    const P1 = placeBubble(r1, 'right', { x0: 70, y0: 150, x1: 1010, y1: 650 }, (mw) => {
+      const f = fitWrap(c, flow(q['文字']), mw - 80, 400, 52, 38, 800, 1.45);
+      c.font = F(800, f.size); return { f, w: Math.max(...f.lines.map((l) => c.measureText(l).width)) + 80, h: f.lines.length * f.size * 1.45 + 72 };
+    }, { maxW: 580, minW: 380, vy: 0.45, prefX: r1 ? r1.x + r1.w + 16 : 450 });
+    bubble(c, P1.x, P1.y, P1.w, P1.h, P1.who);
+    lines(c, P1.f.lines, P1.x + 40, P1.y + 38, P1.f.size, 800, K.navy, 1.45, { hi: K.orange });
     // 2コマ目
     c.save(); box(c, 40, 712, 1000, 560, { r: 10, sh: 0, lw: 8, fill: '#FFFDF6' }); rr(c, 40, 712, 1000, 560, 10); c.clip();
     c.fillStyle = K.yelL;
@@ -263,12 +331,13 @@
     const r2 = await charaAt(c, scene(d, '結論'), 860, 1292, 540, 360);
     c.restore();
     c.lineWidth = 8; c.strokeStyle = K.navy; rr(c, 40, 712, 1000, 560, 10); c.stroke();
-    const f2 = fitWrap(c, flow(d['結論']), 530, 380, 50, 36, 900, 1.45);
-    c.font = F(900, f2.size); const w2 = Math.max(400, Math.max(...f2.lines.map((l) => c.measureText(l).width)) + 80), h2 = f2.lines.length * f2.size * 1.45 + 124;
-    const y2 = r2 ? Math.max(742, Math.min(1242 - h2, r2.mouth[1] - h2 * 0.45)) : 742 + (500 - h2) / 2;
-    bubble(c, 70, y2, w2, h2, r2 && r2.mouth);
-    chip(c, '結論', 108, y2 + 30, 30, K.orange, K.white);
-    lines(c, f2.lines, 110, y2 + 98, f2.size, 900, K.navy, 1.45, { hi: K.orange });
+    const P2 = placeBubble(r2, 'left', { x0: 70, y0: 742, x1: 1010, y1: 1242 }, (mw) => {
+      const f = fitWrap(c, flow(d['結論']), mw - 80, 380, 50, 36, 900, 1.45);
+      c.font = F(900, f.size); return { f, w: Math.min(mw, Math.max(400, Math.max(...f.lines.map((l) => c.measureText(l).width)) + 80)), h: f.lines.length * f.size * 1.45 + 124 };
+    }, { maxW: 610, minW: 420, vy: 0.45 });
+    bubble(c, P2.x, P2.y, P2.w, P2.h, P2.who);
+    chip(c, '結論', P2.x + 38, P2.y + 30, 30, K.orange, K.white);
+    lines(c, P2.f.lines, P2.x + 40, P2.y + 98, P2.f.size, 900, K.navy, 1.45, { hi: K.orange });
   }
   // 3〜5枚目：ポイント
   async function point3(c, d, i, nextLabel) {
@@ -325,13 +394,14 @@
       if (k < 2) { c.setLineDash([10, 10]); c.strokeStyle = 'rgba(31,42,74,0.3)'; c.lineWidth = 4; c.beginPath(); c.moveTo(96, y + 150); c.lineTo(984, y + 150); c.stroke(); c.setLineDash([]); }
       y += 178;
     });
-    c.save(); c.globalAlpha = 0; const rProbe = await charaAt(c, scene(d, 'まとめ'), 880, 1290, 340, 330); c.restore();
-    const f = fitWrap(c, flow(d['まとめ']), 620, 300, 48, 34, 800, 1.45);
-    c.font = F(800, f.size); const bw = Math.min(700, Math.max(...f.lines.map((l) => c.measureText(l).width)) + 80), bh = f.lines.length * f.size * 1.45 + 72;
-    const by = Math.max(915, Math.min(1270 - bh, (rProbe ? rProbe.mouth[1] : 1100) - bh * 0.5));
-    bubble(c, 52, by, bw, bh, rProbe && rProbe.mouth, { fill: K.yelL });
-    lines(c, f.lines, 92, by + 38, f.size, 800, K.navy, 1.45, { hi: K.orange });
-    await charaAt(c, scene(d, 'まとめ'), 880, 1290, 340, 330);
+    // キャラを先に描き、吹き出しを上に重ねる（腕や体に少しかかってもよい。顔にはかけない）
+    const r = await charaAt(c, scene(d, 'まとめ'), 880, 1290, 340, 330);
+    const P = placeBubble(r, 'left', { x0: 52, y0: 915, x1: W - 52, y1: 1270 }, (mw) => {
+      const f = fitWrap(c, flow(d['まとめ']), mw - 80, 300, 48, 34, 800, 1.45);
+      c.font = F(800, f.size); return { f, w: Math.min(mw, Math.max(...f.lines.map((l) => c.measureText(l).width)) + 80), h: f.lines.length * f.size * 1.45 + 72 };
+    }, { maxW: 700, minW: 400, vy: 0.5 });
+    bubble(c, P.x, P.y, P.w, P.h, P.who, { fill: K.yelL });
+    lines(c, P.f.lines, P.x + 40, P.y + 38, P.f.size, 800, K.navy, 1.45, { hi: K.orange });
   }
   // 最後：お願い（保存・家族に送る・記事への案内・監修者の表示）
   async function cta3(c, d) {
