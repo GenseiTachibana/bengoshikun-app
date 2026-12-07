@@ -74,33 +74,80 @@
   const NG_TAIL = '「『（【〔〈《';
   const SEG = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('ja', { granularity: 'word' }) : null;
   // 折り返し：言葉の切れ目で折る（行頭に「、。」などを置かない）。最後の行が1〜2字だけにならないようにする
+  // 数字と、そのすぐあとの単位（7日・14日・3か月・10万円・2026年）と、漢字の言葉（市区町村）は、行をまたがせない（2026-12-07）
+  function tokens(para) {
+    const raw = SEG ? [...SEG.segment(para)].map((x) => x.segment) : (para.match(/[A-Za-z0-9.,:%／/]+|./gu) || []);
+    const toks = [];
+    for (const t of raw) {
+      const p = toks[toks.length - 1];
+      if (p && /[0-9０-９][万億千百かヶカヵ]?$/.test(p) && /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}%％]/u.test(t)) toks[toks.length - 1] = p + t;
+      // 漢字だけの言葉がつづくとき（市区＋町村、届出＋人）は、8字までひとつの言葉として折らない
+      else if (p && /^[\p{Script=Han}々]+$/u.test(p) && /^[\p{Script=Han}々]+$/u.test(t) && [...p + t].length <= 8) toks[toks.length - 1] = p + t;
+      else toks.push(t);
+    }
+    return toks;
+  }
+  // 行の頭に置かない言葉（助詞や「ます」「ない」など）
+  const NB = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'や', 'ね', 'よ', 'て', 'た', 'だ', 'ば', 'ず', 'ん', 'し', 'う',
+    'から', 'まで', 'より', 'など', 'には', 'では', 'とは', 'って', 'ます', 'です', 'ません', 'せん', 'ない', 'なく', 'なら', 'たら', 'ても', 'でも',
+    'ので', 'のに', 'けど', 'ながら', 'たり', 'れる', 'られる', 'せる', 'させる', 'よう', 'そう', 'ませ', 'まし', 'でし', 'だっ', 'なっ', 'いま',
+    // 「〜て」のあとの補助の動詞（借りて／いる を避ける）
+    'いる', 'います', 'いた', 'いない', 'ください', 'おく', 'しまう', 'みる']);
+  // 助詞（このあとは折ってよい切れ目）
+  const PART = new Set(['は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'や', 'て', 'から', 'まで', 'より', 'など', 'には', 'では', 'とは', 'って',
+    'ても', 'でも', 'ので', 'のに', 'けど', 'ながら']);
+  const isHan = (x) => /^[\p{Script=Han}々]+$/u.test(x), isKata = (x) => /^[\p{Script=Katakana}ー]+$/u.test(x), isHira = (x) => /^[\p{Script=Hiragana}]+$/u.test(x);
+  // a と b のあいだで折るときの「折りにくさ」（0＝自然な切れ目。大きいほど避ける）
+  // 行頭の「、」「を」や言葉の途中の折り返しは、1行ふやすより重く数える（LINE＝1行ふやす重さ）
+  const LINE = 30;
+  function penalty(a, b) {
+    if (NG_HEAD.includes(b[0]) || NG_TAIL.includes(a.slice(-1))) return 1000;
+    if (/[、。！？!?…]$/.test(a)) return 0;
+    const part = NB.has(b) || (isHira(b) && [...b].length === 1);
+    // 閉じかっこのあと：助詞が続くなら折らない（「（3か月）／や」「」／と」を避ける）
+    if (/[）」』】]$/.test(a)) return part ? 50 : 0;
+    if (NG_TAIL.includes(b[0])) return 1;
+    if (part) return 50;
+    // 漢字のすぐあとのひらがな（避／けて・残／したい）は、送りがなの途中なので折らない
+    if (/[\p{Script=Han}々]$/u.test(a) && /^[\p{Script=Hiragana}]/u.test(b)) return 40;
+    if ((isHan(a) && isHan(b)) || (isKata(a) && isKata(b))) return 30;
+    // 助詞のあと：漢字・カタカナ・数字で始まるなら自然な切れ目。ひらがな（と／する）は少し避ける
+    if (PART.has(a)) return /^[\p{Script=Hiragana}]/u.test(b) ? 8 : 1;
+    if (isHira(a.slice(-1)) && isHira(b[0])) return 10;
+    return 3;
+  }
+  // 1段落の折り返し：自然な切れ目で折り、行数は少なく、行の長さもそろえる（2026-12-07）。
+  // 行頭の禁則（、。」など）は決して破らない。言葉の途中で折るくらいなら1行ふやす
+  function breakPara(c, toks, maxW) {
+    // 1語で幅を超える言葉は、字ごとに分けておく
+    const t = [];
+    for (const x of toks) { if (c.measureText(x).width > maxW) t.push(...x); else t.push(x); }
+    const n = t.length; if (!n) return [''];
+    const P = [0]; for (const x of t) P.push(P[P.length - 1] + c.measureText(x).width);
+    // かっこの中（「記事名」や（7日以内））では、なるべく折らない
+    const inq = [0]; let dep = 0;
+    for (const x of t) { for (const ch of x) { if ('「『（【'.includes(ch)) dep++; else if ('」』）】'.includes(ch)) dep = Math.max(0, dep - 1); } inq.push(dep > 0 ? 10 : 0); }
+    const best = [{ lines: 0, cost: 0, from: -1 }];
+    for (let i = 1; i <= n; i++) {
+      let b = null;
+      for (let j = i - 1; j >= 0; j--) {
+        const w = P[i] - P[j];
+        if (w > maxW && i - j > 1) break;
+        const prev = best[j]; if (!prev) continue;
+        const slack = Math.max(0, (maxW - w) / maxW);
+        const cost = prev.cost + LINE + (j > 0 ? penalty(t[j - 1], t[j]) + inq[j] : 0) + slack * slack * 8 + (i === n && w < maxW * 0.3 && j > 0 ? 6 : 0);
+        const cand = { lines: prev.lines + 1, cost, from: j };
+        if (!b || cand.cost < b.cost) b = cand;
+      }
+      best.push(b);
+    }
+    const lines = [];
+    for (let i = n; i > 0; i = best[i].from) lines.unshift(t.slice(best[i].from, i).join(''));
+    return lines;
+  }
   function wrap(c, text, maxW) {
     const out = [];
-    for (const para of String(text || '').split('\n')) {
-      const toks = SEG ? [...SEG.segment(para)].map((x) => x.segment) : (para.match(/[A-Za-z0-9.,:%／/]+|./gu) || []);
-      let line = '';
-      const start = out.length;
-      for (const tok of toks) {
-        if (line && c.measureText(line + tok).width > maxW && !NG_HEAD.includes(tok[0])) {
-          if (c.measureText(tok).width > maxW) {
-            for (const ch of tok) { if (line && c.measureText(line + ch).width > maxW && !NG_HEAD.includes(ch)) { out.push(line); line = ch; } else line += ch; }
-          } else {
-            // 行の終わりに「（ などの開きかっこを残さない
-            let carry = '';
-            while (line.length > 1 && NG_TAIL.includes(line[line.length - 1])) { carry = line[line.length - 1] + carry; line = line.slice(0, -1); }
-            out.push(line); line = carry + tok;
-          }
-        } else line += tok;
-      }
-      out.push(line);
-      const last = out.length - 1, n = (s) => [...s].length;
-      if (last > start && ((n(out[last]) <= 3 && n(out[last - 1]) > 8) || (n(out[last]) <= 2 && n(out[last - 1]) >= 4))) {
-        const segs = SEG ? [...SEG.segment(out[last - 1])].map((x) => x.segment) : [...out[last - 1]];
-        let moved = '';
-        while (segs.length > 1 && n(moved + out[last]) < 6 && n(segs.slice(0, -1).join('')) >= 3) moved = segs.pop() + moved;
-        if (moved && !NG_HEAD.includes(moved[0]) && c.measureText(moved + out[last]).width <= maxW) { out[last - 1] = segs.join(''); out[last] = moved + out[last]; }
-      }
-    }
+    for (const para of String(text || '').split('\n')) out.push(...breakPara(c, tokens(para), maxW));
     return out;
   }
   function fitSize(c, lines, maxW, size, min, weight) {
@@ -382,7 +429,8 @@
   // 7枚目：保存用の1枚（表紙の文字・3つの見出し・まとめ）
   async function sheet3(c, d) {
     chip(c, '保存用', 52, 122, 34, K.orange, K.white);
-    const tl = String(d['表紙']['文字']).replace(/\n/g, '');
+    // 表紙の2行をつなぐ。1行目が名詞で終わるとき（「その契約書」「押印して…」）は読点でつなぐ（2026-12-07）
+    const tl = String(d['表紙']['文字']).replace(/([\p{Script=Han}\p{Script=Katakana}ー])\n(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, '$1、').replace(/\n/g, '');
     const ts = fitSize(c, [tl], 976, 64, 40, 900); lines(c, [tl], 52, 196, ts, 900, K.navy, 1.2, { hi: K.orange });
     box(c, 52, 300, 976, 570, { r: 40 });
     let y = 326;

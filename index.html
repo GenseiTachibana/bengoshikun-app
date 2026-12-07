@@ -183,7 +183,7 @@
 <main id="view"><div class="loading">読み込み中…</div></main>
 <div class="actions" id="actions" hidden></div>
 
-<script src="sns-draw.js?v=1.8.3"></script>
+<script src="sns-draw.js?v=1.8.4"></script>
 <script>
 // ============================================================
 // たすけて！弁護士くん 記事の確認アプリ
@@ -192,7 +192,7 @@
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ・SNS（X・Instagram）は、先生が承認した投稿だけを、GitHubの自動実行が決まった時刻に出す（このアプリは投稿しない）
 // ============================================================
-const VERSION = 'v1.8.3';
+const VERSION = 'v1.8.4';
 const SEO_INDEX = '検索対策/改善案.json';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
@@ -1027,7 +1027,11 @@ async function updateJSON(path, fn, message) {
   }
   throw new Error('保存がぶつかりました。もう一度押してください');
 }
-const snsDate = (d) => { const x = new Date(d + 'T12:00:00+09:00'); return `${x.getMonth() + 1}月${x.getDate()}日（${WD[x.getDay()]}）`; };
+const snsDate = (d) => { const x = new Date(d.slice(0, 10) + 'T12:00:00+09:00'); return `${x.getMonth() + 1}月${x.getDate()}日（${WD[x.getDay()]}）`; };
+// 出し直し：投稿済みの分を新しい型で出し直す（キーは「出す日_re元の月日」。ブログの 仕組み/sns_repost.py が作る。2026-12-07）
+const snsRe = (d) => { const m = /^(\d{4}-\d{2}-\d{2})_re(\d{2})(\d{2})$/.exec(d); return m ? { day: m[1], from: `${+m[2]}/${+m[3]}` } : null; };
+const snsLabel = (d) => (snsRe(d) ? `${snsDate(d)}の出し直し（${snsRe(d).from}の投稿）` : `${snsDate(d)}のSNSの投稿`);
+const snsChips = (d) => (snsRe(d) ? placeChip('Instagram') : placeChip('X') + placeChip('Instagram'));
 const todayJST = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s<　]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 const placeChip = (p) => `<span class="chip ${p === 'X' ? 'x' : 'ig'}">${esc(p)}</span>`;
@@ -1039,9 +1043,9 @@ async function snsHomeBox() {
     const days = Object.keys(st).sort();
     const waiting = days.filter((d) => st[d]['状態'] === '確認待ち');
     let html = '';
-    if (waiting.length) html += `<div class="section-title">SNSの確認（${waiting.length}日分）</div>` + waiting.map((d) => `<a class="card" href="#/sns/${d}">
-      <div class="chips">${placeChip('X')}${placeChip('Instagram')}<span class="chip st-wait">確認待ち</span></div>
-      <h3>${esc(snsDate(d))}のSNSの投稿</h3></a>`).join('');
+    if (waiting.length) html += `<div class="section-title">SNSの確認（${waiting.length}件）</div>` + waiting.map((d) => `<a class="card" href="#/sns/${d}">
+      <div class="chips">${snsChips(d)}<span class="chip st-wait">確認待ち</span></div>
+      <h3>${esc(snsLabel(d))}</h3></a>`).join('');
     if (days.length) html += `<a class="card" href="#/sns"><div class="chips">${placeChip('X')}${placeChip('Instagram')}</div><h3>SNSの予定と結果 ›</h3></a>`;
     try {
       const ld = await ghRawOr(SNS_LEARN, {});
@@ -1066,13 +1070,13 @@ async function renderSnsList() {
         <button class="btn sub" data-place="${p}" data-on="${on(p) ? '0' : '1'}">${p}の自動投稿を${on(p) ? '止める' : '再開する'}</button>`).join('')}
     </div>`;
   html += await learnBox();
-  const days = Object.keys(st).sort().reverse().slice(0, 14);
+  const days = Object.keys(st).sort().reverse().slice(0, 20);
   html += `<div class="section-title">日ごとの投稿</div>`;
   html += days.length ? days.map((d) => {
     const r = rec[d] || {}; const counts = {};
     for (const v of Object.values(r)) if (v && v['結果']) counts[v['結果']] = (counts[v['結果']] || 0) + 1;
     const sum = Object.entries(counts).map(([k, n]) => `${REC_LABEL[k] || k}${n}`).join('・');
-    return `<a class="card" href="#/sns/${d}"><div class="chips"><span class="chip ${SNS_STATUS[st[d]['状態']] || ''}">${esc(st[d]['状態'] || '')}</span><span class="muted">${esc(sum)}</span></div><h3>${esc(snsDate(d))}</h3></a>`;
+    return `<a class="card" href="#/sns/${d}"><div class="chips"><span class="chip ${SNS_STATUS[st[d]['状態']] || ''}">${esc(st[d]['状態'] || '')}</span><span class="muted">${esc(sum)}</span></div><h3>${esc(snsRe(d) ? snsLabel(d) : snsDate(d))}</h3></a>`;
   }).join('') : '<div class="card empty"><strong>まだ投稿の下書きはありません</strong>始める日が決まると、毎日夕方に次の日の分が届きます。</div>';
   $view.innerHTML = html;
   for (const b of document.querySelectorAll('button[data-place]')) b.onclick = async () => {
@@ -1099,8 +1103,8 @@ async function renderSnsDay(day) {
   if (!plan || !plan['投稿']) { $view.innerHTML = back + '<div class="card empty"><strong>この日の下書きはありません</strong></div>'; return; }
   const e = st[day] || {}, s = e['状態'], r = rec[day] || {};
   const editable = s === '確認待ち';
-  let html = back + `<div class="chips" style="margin-bottom:6px">${placeChip('X')}${placeChip('Instagram')}<span class="chip ${SNS_STATUS[s] || ''}">${esc(s || '')}</span></div>
-    <h2 style="font-size:20px;margin:4px 0 6px">${esc(snsDate(day))}のSNSの投稿</h2>`;
+  let html = back + `<div class="chips" style="margin-bottom:6px">${snsChips(day)}<span class="chip ${SNS_STATUS[s] || ''}">${esc(s || '')}</span></div>
+    <h2 style="font-size:20px;margin:4px 0 6px">${esc(snsLabel(day))}</h2>`;
   if (editable) html += `<div class="banner">出さない投稿はチェックを外してください。「文を直す」で、その場で直せます。<br>承認すると、時刻になったときに自動で投稿されます。</div>`;
   if (s === '承認済み') html += `<div class="banner ok">承認済みです（${esc(e['承認日時'] || '')}）。時刻になると自動で投稿されます。</div>`;
   if (s === '見送り') html += `<div class="banner">この日のSNSは出さないことにしました。</div>`;
@@ -1119,6 +1123,7 @@ async function renderSnsDay(day) {
                <details><summary class="muted">キャプション（${text.length}字）</summary><div class="note xt" style="margin-top:6px">${linkify(text)}</div></details>`}
       <div class="muted cnt">${isX ? `文字数 ${SNSDraw.xLength(text)}/280` : ''}</div>
       ${(p['確かめた文'] || []).length ? `<details><summary class="muted">確かめた公的機関の文</summary><ul class="muted">${p['確かめた文'].map((q) => `<li>${esc(q['文'])}<br>${linkify(q['URL'])}</li>`).join('')}</ul></details>` : ''}
+      ${p['元の投稿'] ? `<p style="margin:6px 0 0"><a href="${esc(p['元の投稿'])}" target="_blank" rel="noopener">元の投稿（${esc(snsRe(day) ? snsRe(day).from : '')}に出した古い型）を見る ›</a></p>` : ''}
       ${res && res.URL ? `<p style="margin:6px 0 0"><a href="${esc(res.URL)}" target="_blank" rel="noopener">投稿を見る ›</a></p>` : ''}
       ${res && res['理由'] && res['結果'] !== '済' ? `<div class="muted">理由：${esc(res['理由'])}</div>` : ''}
       ${editable ? `<label class="snschk"><input type="checkbox" class="use" ${off ? '' : 'checked'}> この投稿を出す</label>
@@ -1190,7 +1195,7 @@ async function approveSns(day, plan) {
   const ig = plan['投稿'].find((p) => p['場所'] === 'Instagram' && !off.includes(p.id));
   if (ig && !keyGet('wp')) return alert('WordPressのパスワードが保存されていません（Instagramの画像を置くのに使います。設定で入れてください）。');
   const n = plan['投稿'].length - off.length;
-  if (!confirm(`${snsDate(day)}のSNSの投稿${n}本を承認します。\n時刻になると自動で投稿されます（時刻を過ぎている投稿は、次の自動実行のときに出ます。3時間を過ぎたものは出ません）。\n\nよろしいですか？`)) return;
+  if (!confirm(`${snsLabel(day)}（${n}本）を承認します。\n時刻になると自動で投稿されます（時刻を過ぎている投稿は、次の自動実行のときに出ます。3時間を過ぎたものは出ません）。\n\nよろしいですか？`)) return;
   try {
     const cur = (await ghRawOr(SNS_STATE, {}))[day] || {};
     if (cur['状態'] !== '確認待ち') { alert('この日のSNSは、すでに処理されています。'); return route(); }
@@ -1218,7 +1223,7 @@ async function approveSns(day, plan) {
   }
 }
 async function skipSns(day) {
-  if (!confirm(`${snsDate(day)}のSNSの投稿を、すべて出さないことにします。よろしいですか？`)) return;
+  if (!confirm(`${snsLabel(day)}を、すべて出さないことにします。よろしいですか？`)) return;
   try { busy('記録しています…'); await updateJSON(SNS_STATE, (all) => { all[day] = { ...(all[day] || {}), '状態': '見送り', '見送り日時': nowJST() }; return all; }, `アプリ：${day} のSNSを見送り`); location.hash = '#/'; }
   catch (err) { alert('記録できませんでした：' + err.message); route(); }
 }
