@@ -332,9 +332,22 @@
     halftone(c, 0, 1000, 520, H + 40, 'rgba(255,170,0,0.35)', [0, H]);
     await logo(c, 52, 44, 66);
     if (t['カテゴリー']) chip(c, t['カテゴリー'], W - 52, 50, 34, K.navy, K.white, 'right');
-    const ls = String(t['文字']).split('\n');
-    const size = fitSize(c, ls, 966, 168, 90, 900);
+    // テーマの帯：何の記事の投稿かが、1枚目でひと目で分かるように（2026-12-08 先生のご指示）
     let y = 168;
+    if (t['テーマ']) {
+      const ts = fitSize(c, [String(t['テーマ'])], W - 104 - 150, 52, 36, 900);
+      c.font = F(900, ts); const tw = c.measureText(t['テーマ']).width;
+      const bh = ts + 40, bw = tw + 150, by = 140;
+      c.fillStyle = K.navy; rr(c, 52, by, bw, bh, 16); c.fill();
+      c.fillStyle = K.orange; rr(c, 52, by, 112, bh, 16); c.fill(); c.fillRect(52 + 96, by, 16, bh);
+      c.textBaseline = 'middle';
+      c.font = F(900, 30); c.fillStyle = K.white; c.textAlign = 'center'; c.fillText('テーマ', 52 + 56, by + bh / 2 + 1); c.textAlign = 'left';
+      c.font = F(900, ts); c.fillStyle = K.white; c.fillText(t['テーマ'], 52 + 134, by + bh / 2 + 1);
+      c.textBaseline = 'top';
+      y = by + bh + 36;
+    }
+    const ls = String(t['文字']).split('\n');
+    const size = fitSize(c, ls, 966, t['テーマ'] ? 150 : 168, 90, 900);
     ls.forEach((l, i) => {
       c.font = F(900, size); c.textBaseline = 'top';
       if (i === ls.length - 1) {
