@@ -412,8 +412,10 @@
     c.font = F(900, 96); const w1 = c.measureText('保存しておこう').width;
     c.save(); c.translate(W / 2, 290); c.rotate(-0.02); box(c, -w1 / 2 - 34, -14, w1 + 68, 140, { r: 22, sh: 12 });
     c.fillStyle = K.navy; c.textBaseline = 'top'; c.textAlign = 'center'; c.fillText('保存しておこう', 0, 8); c.restore(); c.textAlign = 'left';
-    box(c, 170, 500, 340, 120, { r: 60, sh: 8 }); icoBookmark(c, 214, 527, 64, K.navy); lines(c, ['保存'], 300, 530, 56, 900, K.navy, 1.2);
-    box(c, 570, 500, 340, 120, { r: 60, sh: 8 }); icoPlane(c, 612, 530, 64, K.navy); lines(c, ['家族に送る'], 692, 538, 46, 900, K.navy, 1.2);
+    // ボタンの文字は、ボタンの中に収まる大きさで（iPhone の字は Mac より幅が広いことがある）
+    const s1 = fitSize(c, ['保存'], 480 - 300, 56, 36, 900), s2 = fitSize(c, ['家族に送る'], 880 - 692, 46, 30, 900);
+    box(c, 170, 500, 340, 120, { r: 60, sh: 8 }); icoBookmark(c, 214, 527, 64, K.navy); lines(c, ['保存'], 300, 558 - s1 / 2, s1, 900, K.navy, 1.2);
+    box(c, 570, 500, 340, 120, { r: 60, sh: 8 }); icoPlane(c, 612, 530, 64, K.navy); lines(c, ['家族に送る'], 692, 561 - s2 / 2, s2, 900, K.navy, 1.2);
     const own = scene(d, 'お願い').filter((x) => x[0]);
     let drawn = false;
     if (!own.length) {
