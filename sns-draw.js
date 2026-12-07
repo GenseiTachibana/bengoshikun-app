@@ -403,7 +403,7 @@
     bubble(c, P.x, P.y, P.w, P.h, P.who, { fill: K.yelL });
     lines(c, P.f.lines, P.x + 40, P.y + 38, P.f.size, 800, K.navy, 1.45, { hi: K.orange });
   }
-  // 最後：お願い（保存・家族に送る・記事への案内・監修者の表示）
+  // 最後：お願い（保存・シェア・記事への案内・監修者の表示）
   async function cta3(c, d) {
     c.fillStyle = K.yel; c.fillRect(0, 0, W, H);
     halftone(c, 560, 0, W + 40, 560, 'rgba(255,255,255,0.55)', [W, 0]);
@@ -412,10 +412,18 @@
     c.font = F(900, 96); const w1 = c.measureText('保存しておこう').width;
     c.save(); c.translate(W / 2, 290); c.rotate(-0.02); box(c, -w1 / 2 - 34, -14, w1 + 68, 140, { r: 22, sh: 12 });
     c.fillStyle = K.navy; c.textBaseline = 'top'; c.textAlign = 'center'; c.fillText('保存しておこう', 0, 8); c.restore(); c.textAlign = 'left';
-    // ボタンの文字は、ボタンの中に収まる大きさで（iPhone の字は Mac より幅が広いことがある）
-    const s1 = fitSize(c, ['保存'], 480 - 300, 56, 36, 900), s2 = fitSize(c, ['家族に送る'], 880 - 692, 46, 30, 900);
-    box(c, 170, 500, 340, 120, { r: 60, sh: 8 }); icoBookmark(c, 214, 527, 64, K.navy); lines(c, ['保存'], 300, 558 - s1 / 2, s1, 900, K.navy, 1.2);
-    box(c, 570, 500, 340, 120, { r: 60, sh: 8 }); icoPlane(c, 612, 530, 64, K.navy); lines(c, ['家族に送る'], 692, 561 - s2 / 2, s2, 900, K.navy, 1.2);
+    // ボタン：絵と文字をまとめてボタンの真ん中に置き、左右に十分な余白を残す（2026-12-07 先生のご指示。
+    // 「家族に送る」は送る相手を家族に限るので「シェア」に。iPhone の字は Mac より幅が広いことがあるので、余白は広めに）
+    const BW = 360, PAD = 56, GAP = 20;
+    const bs = Math.min(fitSize(c, ['保存'], BW - PAD * 2 - 52 - GAP, 54, 30, 900), fitSize(c, ['シェア'], BW - PAD * 2 - 64 - GAP, 54, 30, 900));
+    const pill = (x, icon, iw, label) => {
+      box(c, x, 500, BW, 120, { r: 60, sh: 8 });
+      c.font = F(900, bs); const tw = c.measureText(label).width, gx = x + (BW - (iw + GAP + tw)) / 2;
+      icon(c, gx, 528, 64, K.navy);
+      lines(c, [label], gx + iw + GAP, 561 - bs / 2, bs, 900, K.navy, 1.2);
+    };
+    pill(150, icoBookmark, 52, '保存');
+    pill(570, icoPlane, 64, 'シェア');
     const own = scene(d, 'お願い').filter((x) => x[0]);
     let drawn = false;
     if (!own.length) {

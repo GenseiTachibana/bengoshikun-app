@@ -1,9 +1,9 @@
 // たすけて！弁護士くん（記事の確認）アプリ：通知の受け取りと、画面の部品の保存（電波が弱いときのため）
-const CACHE = 'bk-shell-v12';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './img/logo.png', './sns-draw.js'];
+const CACHE = 'bk-shell-v13';
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './img/logo.png', './sns-draw.js?v=1.8.3'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -15,11 +15,18 @@ self.addEventListener('activate', (e) => {
 });
 
 // 画面の部品は「まずネット、だめなら保存分」
+// ネットから取るときは、iPhone に残った古い写し（GitHub Pages は10分残す）を使わず、毎回新しいかを確かめる（2026-12-07）
+function fresh(req) {
+  try {
+    if (req.mode === 'navigate') return fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
+    return fetch(new Request(req, { cache: 'no-cache' }));
+  } catch (_) { return fetch(req); }
+}
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fresh(e.request)
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
