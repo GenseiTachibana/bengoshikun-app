@@ -192,7 +192,7 @@
 // ・鍵（GitHub の鍵・WordPress のアプリケーションパスワード）は、このiPhoneの中にだけ保存する
 // ・SNS（X・Instagram）は、先生が承認した投稿だけを、GitHubの自動実行が決まった時刻に出す（このアプリは投稿しない）
 // ============================================================
-const VERSION = 'v1.8.6'; // 2026-12-11 修正依頼は18:30か21:30に直る（夜の係）
+const VERSION = 'v1.8.7'; // 2026-12-13 「承認して公開」「WordPressで自分で直す」は、続けて押しても1本・記録に失敗して押し直しても同じ記事を直す（12/12 に同じ記事が2本公開された件。花紋インサイトの v1.9.1 と同じ直し）。v1.8.6：2026-12-11 修正依頼は18:30か21:30に直る（夜の係）
 const SEO_INDEX = '検索対策/改善案.json';
 const OWNER = 'GenseiTachibana';
 const REPO = 'bengoshikun-articles';
@@ -616,7 +616,26 @@ async function ensureThumb(d, e) {
   return m.id;
 }
 
-async function approve(no, d) {
+// 承認・WordPressで直すの途中でもう一度押されても、2本目を作らない（2026-12-13。12/12 17:29 に2回動いて 813・814 の2本が公開された件。花紋インサイトの v1.9.1 と同じ直し）
+let acting = false;
+function lockActions(on) { if ($actions && $actions.querySelectorAll) $actions.querySelectorAll('button').forEach((b) => { b.disabled = on; }); }
+async function once(fn) {
+  if (acting) return;
+  acting = true; lockActions(true);
+  try { return await fn(); } finally { acting = false; lockActions(false); }
+}
+// 押し直しのとき：アプリの記録に wp_id がなくても、前に押したときの記事が WordPress にあれば、それを使う。
+// 同じスラッグでも、ほかの番号の記事（記録に wp_id がある）は使わない
+async function findPost(slug, st, no) {
+  if (!slug) return null;
+  const list = await wp(`/wp/v2/posts?slug=${encodeURIComponent(slug)}&status=publish,future,draft,pending,private&context=edit&_fields=id,featured_media`);
+  const taken = new Set(Object.entries(st || {}).filter(([k, v]) => k !== String(no) && v && v.wp_id).map(([, v]) => v.wp_id));
+  return (Array.isArray(list) ? list : []).find((p) => !taken.has(p.id)) || null;
+}
+const withFound = (e, found) => (found && found.featured_media && !e.featured_media ? { ...e, featured_media: found.featured_media } : e);
+
+function approve(no, d) { return once(() => approveOnce(no, d)); }
+async function approveOnce(no, d) {
   // 画面を開いたあとに記事が作り直されていたら、先生が読んだものと違うので、読み直してもらう
   try {
     const fresh = await ghGetRawJSON(`公開用/${no}.json`);
@@ -628,20 +647,22 @@ async function approve(no, d) {
   const when = new Date(d['公開予定']);
   const future = when.getTime() > Date.now() + 5 * 60 * 1000;
   if (!confirm(future ? `${jpWhen(d['公開予定'])}に公開されるよう予約します。よろしいですか？` : '公開予定の時刻を過ぎているので、すぐに公開します。よろしいですか？')) return;
+  let post = null;
   try {
     const st = await loadState(true); const e = st[no] || {};
     if (!['確認待ち', '先生が修正中'].includes(e['状態'])) { alert('この記事はすでに処理されています。'); return route(); }
     busy('サムネイルを用意しています…');
-    const featured = await ensureThumb(d, e);
+    const found = e.wp_id ? null : await findPost(d['スラッグ'], st, no);
+    const id = e.wp_id || (found && found.id) || null;
+    const featured = await ensureThumb(d, withFound(e, found));
     busy(future ? '予約しています…' : '公開しています…');
     const body = { status: future ? 'future' : 'publish', featured_media: featured, categories: [d['カテゴリーID']] };
     if (future) body.date_gmt = d['公開予定_gmt'];
-    let post;
     if (e.wp_id && e['状態'] === '先生が修正中') {
       post = await wp(`/wp/v2/posts/${e.wp_id}`, { method: 'POST', json: body }); // 先生がWordPressで直した中身は変えない
     } else {
       Object.assign(body, { title: d['タイトル'], content: d['本文'], slug: d['スラッグ'], excerpt: d['説明文'] });
-      post = e.wp_id ? await wp(`/wp/v2/posts/${e.wp_id}`, { method: 'POST', json: body }) : await wp('/wp/v2/posts', { method: 'POST', json: body });
+      post = id ? await wp(`/wp/v2/posts/${id}`, { method: 'POST', json: body }) : await wp('/wp/v2/posts', { method: 'POST', json: body });
     }
     busy('記録しています…');
     await updateState({ [no]: { '状態': post.status === 'publish' ? '公開済み' : '公開予定', wp_id: post.id, URL: post.link,
@@ -649,6 +670,10 @@ async function approve(no, d) {
     alert(post.status === 'publish' ? '公開しました。' : `${jpWhen(d['公開予定'])}に公開されます。`);
     location.hash = '#/';
   } catch (err) {
+    if (post) { // ブログには入ったが、アプリの記録だけ残せなかった
+      alert(`ブログには${post.status === 'publish' ? '公開されました' : '予約されました'}が、アプリの記録を残せませんでした（${err.message}）。電波の良いところで、もう一度「承認して公開」を押してください（同じ記事を直すだけで、2本にはなりません）。`);
+      return route(true);
+    }
     alert(err.message === 'WPKEY' ? 'WordPressのアプリケーションパスワードが正しくないか、取り消されています（設定で入れ直してください）。' :
           err.message === 'KEY' ? 'GitHubの鍵が正しくないか、期限が切れています。' : '公開できませんでした：' + err.message);
     route();
@@ -672,24 +697,32 @@ function openFix(no, e) {
   };
 }
 
-async function editInWP(no, d) {
+function editInWP(no, d) { return once(() => editInWPOnce(no, d)); }
+async function editInWPOnce(no, d) {
   if (!confirm('WordPressに下書きを入れて、編集画面を開きます。直したあと、このアプリに戻って「承認して公開」を押してください。')) return;
   const win = window.open('about:blank', '_blank');
+  let made = false;
   try {
     const st = await loadState(true); const e = st[no] || {};
     busy('WordPressに下書きを入れています…');
-    const featured = await ensureThumb(d, e);
-    let id = e.wp_id;
+    const found = e.wp_id ? null : await findPost(d['スラッグ'], st, no);
+    const featured = await ensureThumb(d, withFound(e, found));
+    let id = e.wp_id || (found && found.id) || null;
     if (!id) {
       const p = await wp('/wp/v2/posts', { method: 'POST', json: { status: 'draft', title: d['タイトル'], content: d['本文'], slug: d['スラッグ'],
         excerpt: d['説明文'], categories: [d['カテゴリーID']], featured_media: featured } });
-      id = p.id;
+      id = p.id; made = true;
     }
     await updateState({ [no]: { '状態': '先生が修正中', wp_id: id, featured_media: featured } }, `アプリ：記事No ${no} を先生が修正`);
     const url = `${WP_ADMIN}/post.php?post=${id}&action=edit`;
     if (win) win.location.href = url; else location.href = url;
     route();
-  } catch (err) { if (win) win.close(); alert('下書きを入れられませんでした：' + err.message); route(); }
+  } catch (err) {
+    if (win) win.close();
+    alert(made ? `WordPressに下書きは入りましたが、アプリの記録を残せませんでした（${err.message}）。電波の良いところで、もう一度「WordPressで自分で直す」を押してください（同じ下書きを開くだけで、2本にはなりません）。`
+      : '下書きを入れられませんでした：' + err.message);
+    route();
+  }
 }
 
 async function cancelSchedule(no, e) {
