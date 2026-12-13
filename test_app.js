@@ -51,7 +51,7 @@ function fakeWP(seed = []) {
       const p = posts.find((q) => q.id === Number(m[1])); if (!p) throw new Error('WordPress 404');
       Object.assign(p, o.json); return { ...p, link: 'https://bengoshikun.jp/?p=' + p.id };
     }
-    if (method === 'POST' && path === '/wp/v2/media') return { id: media++ };
+    if (method === 'POST' && path === '/wp/v2/media') { const id = media++; return { id, source_url: 'https://bengoshikun.jp/wp/wp-content/uploads/' + id + '.jpg' }; }
     if (method === 'POST' && /^\/wp\/v2\/media\/\d+$/.test(path)) return {};
     throw new Error('想定外の呼び出し ' + method + ' ' + path);
   };
@@ -165,6 +165,65 @@ test('WordPressで自分で直す：下書きを入れたあと記録に失敗�
   assert.strictEqual(t.st['1'].wp_id, 813);
   assert.strictEqual(t.W.uploads(), 1);
   assert.match(t.alerts[0], /下書きは入りましたが、アプリの記録を残せませんでした/);
+});
+
+// ---------- 修正依頼・SNS の承認（2026-12-13 追加。12/7 に修正依頼が4秒あけて2回送られていた） ----------
+test('修正依頼：「送る」を続けて2回押しても、依頼は1回', async () => {
+  const t = setup({ '1': { '状態': '確認待ち' } });
+  let n = 0; const save = t.ctx.updateState;
+  t.ctx.updateState = async (c, m) => { n++; return save(c, m); };
+  t.ctx.openFix(1, t.st['1']);
+  t.ctx.document.getElementById('fixtext').value = '2つ目の見出しを短く';
+  const send = t.ctx.document.getElementById('sendfix').onclick;
+  await Promise.all([send(), send()]);
+  assert.strictEqual(n, 1);
+  assert.strictEqual(t.st['1']['状態'], '修正依頼');
+  assert.strictEqual(t.st['1']['修正依頼'], '2つ目の見出しを短く');
+});
+
+test('修正依頼：送れなかったときは、もう一度押せる', async () => {
+  const t = setup({ '1': { '状態': '確認待ち' } }, { failRecord: 1 });
+  t.ctx.openFix(1, t.st['1']);
+  t.ctx.document.getElementById('fixtext').value = '結論を先に';
+  const send = t.ctx.document.getElementById('sendfix').onclick;
+  await send(); await send();
+  assert.strictEqual(t.st['1']['状態'], '修正依頼');
+  assert.match(t.alerts[0], /送れませんでした/);
+});
+
+function setupSns() {
+  const t = setup({});
+  const day = '2099-01-05';
+  const plan = { '準備日時': '2099-01-04 16:40', '投稿': [
+    { id: 'x1', '場所': 'X', '時刻': '07:30', '投稿文': 'お知らせ' },
+    { id: 'ig', '場所': 'Instagram', '時刻': '19:00', '投稿文': 'キャプション', '画像': {} }] };
+  const sns = { [day]: { '状態': '確認待ち' } }; let commits = 0;
+  t.ctx.localStorage = { getItem: (k) => (k === 'bk_wp' ? 'wp-key' : null), setItem() {}, removeItem() {} };
+  t.ctx.SNSDraw = { xLength: (v) => v.length, drawSlides: async () => [{ toBlob: (ok) => ok('jpg') }, { toBlob: (ok) => ok('jpg') }] };
+  t.ctx.ghRawOr = async (path) => { await tick(); return path.startsWith('SNS/予定/') ? plan : JSON.parse(JSON.stringify(sns)); };
+  t.ctx.updateJSON = async (path, fn) => { await tick(); commits++; Object.assign(sns, fn(JSON.parse(JSON.stringify(sns)))); };
+  const els = plan['投稿'].map((p) => ({ dataset: { id: p.id }, querySelector: (q) => (q === '.use' ? { checked: true } : { value: '' }) }));
+  t.ctx.document.querySelectorAll = (q) => (q === '.snspost' ? els : []);
+  return { ...t, day, plan, sns, commits: () => commits };
+}
+
+test('SNS の承認：続けて2回押しても、承認は1回・Instagram の画像も1組だけ', async () => {
+  const t = setupSns();
+  await Promise.all([t.ctx.approveSns(t.day, t.plan), t.ctx.approveSns(t.day, t.plan)]);
+  assert.strictEqual(t.commits(), 1);
+  assert.strictEqual(t.W.uploads(), 2);
+  assert.strictEqual(t.sns[t.day]['状態'], '承認済み');
+  assert.strictEqual(t.sns[t.day]['画像'].length, 2);
+});
+
+test('SNS の承認：確認の窓で「キャンセル」したあとも、もう一度押せる', async () => {
+  const t = setupSns();
+  t.ctx.confirm = () => false;
+  await t.ctx.approveSns(t.day, t.plan);
+  t.ctx.confirm = () => true;
+  await t.ctx.approveSns(t.day, t.plan);
+  assert.strictEqual(t.commits(), 1);
+  assert.strictEqual(t.sns[t.day]['状態'], '承認済み');
 });
 
 (async () => {
